@@ -6,7 +6,7 @@
 |-------------|---------|
 | CMake | 3.25+ |
 | C++ Standard | C++20 |
-| JUCE | 7.0.12 (included as submodule) |
+| JUCE | 8.0.18 (included as submodule) |
 
 ### Platform-Specific
 

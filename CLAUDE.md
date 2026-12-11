@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 7.0.12** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 32x oversampling. Licensed GPL-3.0-or-later.
+Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 32x oversampling. Licensed GPL-3.0-or-later.
 
 ## Build Commands
 
@@ -126,10 +126,10 @@ void process( juce::AudioBuffer<float>& buffer );
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/build.yml`): builds on macOS-14, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. No automated tests yet.
+GitHub Actions (`.github/workflows/build.yml`): builds on macOS-14 and macOS-15, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. No automated tests yet.
 
 ## Dependencies
 
-- **JUCE 7.0.12** — git submodule at `JUCE/`
+- **JUCE 8.0.18** — git submodule at `JUCE/`
 - **clap-juce-extensions** — optional submodule at `libs/clap-juce-extensions/`
 - CMake 3.25+, C++20 compiler (GCC 12+, Clang 14+, MSVC 2022+)
