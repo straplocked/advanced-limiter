@@ -207,7 +207,7 @@ void BottomControlStrip::resized()
         auto area = row1.reduced (8, 2);
         int knobW = 80;
         int comboW = 90;
-        int lblW = 40;
+        int lblW = 46;
         int gap = 4;
 
         // Style combo on left
@@ -255,8 +255,9 @@ void BottomControlStrip::resized()
         int gap = 6;
         int comboH = 22;
         int comboW = 58;
+        int shapeComboW = 70;   // "Optimized" / "Weighted" need the extra width
         int ditherBtnW = 44;
-        int lblW = 36;
+        int lblW = 40;
 
         // === Left side: toggle buttons ===
         auto leftSide = area.removeFromLeft (area.getWidth() / 2);
@@ -295,7 +296,7 @@ void BottomControlStrip::resized()
             rightSide.removeFromRight (gap);
 
             // Noise Shape
-            auto shapeArea = rightSide.removeFromRight (comboW);
+            auto shapeArea = rightSide.removeFromRight (shapeComboW);
             noiseShapeCombo.setBounds (shapeArea.withHeight (comboH).withCentre (shapeArea.getCentre()));
             auto shapeLbl = rightSide.removeFromRight (lblW);
             noiseShapeLabel.setBounds (shapeLbl.withHeight (comboH).withCentre (shapeLbl.getCentre()));

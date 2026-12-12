@@ -112,7 +112,13 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
         // Label on left side (in margin)
         g.setColour (ColourPalette::axisText());
         juce::String label = (db == 0.0f) ? "0" : juce::String ((int) db);
-        const float labelY = juce::jlimit (area.getY(), area.getBottom() - 15.0f, y - 7.0f); // keep top "0" and bottom label clear of the edges
+        // The loudness bar overlays the bottom kLoudnessPanelHeight px of the
+        // graph, so a grid line there is hidden: skip its label (it used to
+        // show a half-covered "-30"). Keep the top "0" inside the graph.
+        const float visibleBottom = area.getBottom() - (float) Constants::kLoudnessPanelHeight;
+        if (y > visibleBottom - 4.0f)
+            continue;
+        const float labelY = juce::jlimit (area.getY(), visibleBottom - 15.0f, y - 7.0f);
         g.drawText (label, area.getX() - 38.0f, labelY, 33.0f, 14.0f,
                     juce::Justification::centredRight);
     }
