@@ -20,7 +20,6 @@ void LevelMeterData::prepare (double sampleRate)
     meterBuffer.resize (1);
 
     loudnessMeter.prepare (sampleRate, 2);
-    lraMeter.prepare (sampleRate);
     truePeakMeter.prepare (sampleRate);
 
     reset();
@@ -34,12 +33,31 @@ void LevelMeterData::reset()
     accumulatedClipCount = 0;
 
     loudnessMeter.reset();
-    lraMeter.reset();
     truePeakMeter.reset();
+    loudnessResetRequested.store (false);
+    statisticsResetRequested.store (false);
+}
+
+void LevelMeterData::handlePendingResets()
+{
+    if (loudnessResetRequested.exchange (false))
+    {
+        loudnessMeter.reset();
+        truePeakMeter.resetPeakHold();
+    }
+
+    if (statisticsResetRequested.exchange (false))
+    {
+        accumulatedPeakGR = 0.0f;
+        accumulatedAvgGR = 0.0f;
+        accumulatedClipCount = 0;
+    }
 }
 
 void LevelMeterData::pushInputLevel (const juce::AudioBuffer<float>& buffer)
 {
+    handlePendingResets();
+
     int numSamples = buffer.getNumSamples();
 
     if (buffer.getNumChannels() >= 1)
@@ -53,6 +71,8 @@ void LevelMeterData::pushInputLevel (const juce::AudioBuffer<float>& buffer)
 
 void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
 {
+    handlePendingResets();
+
     int numSamples = buffer.getNumSamples();
     int numChannels = buffer.getNumChannels();
 
@@ -74,9 +94,7 @@ void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
     currentFrame.shortTermLUFS = (float) loudnessMeter.getShortTermLUFS();
     currentFrame.integratedLUFS = (float) loudnessMeter.getIntegratedLUFS();
 
-    // Push short-term LUFS to LRA meter
-    lraMeter.pushShortTermLUFS (loudnessMeter.getShortTermLUFS());
-    currentFrame.lra = lraMeter.getLRA();
+    currentFrame.lra = loudnessMeter.getLRA();
 
     // Publish the completed frame
     publishFrame();
@@ -110,8 +128,7 @@ void LevelMeterData::pushTruePeakSample (float sample, int channel)
 
 void LevelMeterData::resetLoudness()
 {
-    loudnessMeter.reset();
-    lraMeter.reset();
+    loudnessResetRequested.store (true);
 }
 
 void LevelMeterData::pushClipSample (float sample, float ceilingLinear)
@@ -124,9 +141,7 @@ void LevelMeterData::pushClipSample (float sample, float ceilingLinear)
 
 void LevelMeterData::resetStatistics()
 {
-    accumulatedPeakGR = 0.0f;
-    accumulatedAvgGR = 0.0f;
-    accumulatedClipCount = 0;
+    statisticsResetRequested.store (true);
 }
 
 void LevelMeterData::publishFrame()

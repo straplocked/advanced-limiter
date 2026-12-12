@@ -11,277 +11,212 @@
 
 #pragma once
 
-#include <cmath>
-#include <vector>
+#include "LoudnessRangeMeter.h"
 #include <algorithm>
-#include <numeric>
+#include <array>
+#include <cmath>
 
-// EBU R128 / ITU-R BS.1770-4 Loudness Meter
-// Provides Momentary (400ms), Short-term (3s), and Integrated loudness in LUFS.
-//
-// Signal chain: K-weighting filter (shelf + HP) -> mean square -> gating -> LUFS
-
+/**
+ * EBU R128 / ITU-R BS.1770-4 loudness meter: Momentary (400 ms), Short-term
+ * (3 s), Integrated (gated) and Loudness Range.
+ *
+ * - K-weighting designed for the actual sample rate from the BS.1770 analog
+ *   prototype (same formulation as libebur128), double precision.
+ * - Energy is accumulated in exact 100 ms sub-blocks; M/S are sums of the last
+ *   4 / 30 sub-blocks, gating blocks are 400 ms with 75 % overlap (100 ms hop),
+ *   independent of the host block size.
+ * - Integrated gating uses a 0.01 LU histogram (constant memory, no allocation
+ *   on the audio thread, constant CPU however long the programme is).
+ *
+ * Mono input is measured as dual mono (the channel counted twice), matching how
+ * a mono source is heard on a stereo system.
+ */
 class LoudnessMeter
 {
 public:
     LoudnessMeter() = default;
 
-    void prepare (double sampleRate, int numChannels)
+    void prepare (double sampleRate, int /*numChannels*/)
     {
         sr = sampleRate;
-        channels = numChannels;
-
-        // K-weighting filter coefficients (ITU-R BS.1770-4)
         computeKWeightCoefficients();
-
-        // Reset filter states
-        for (int ch = 0; ch < 2; ++ch)
-        {
-            shelfState[ch] = {};
-            hpState[ch] = {};
-        }
-
-        // Momentary window: 400ms with 75% overlap -> 100ms hop
-        momentaryWindowSamples = (int) (0.4 * sr);
-        shortTermWindowSamples = (int) (3.0 * sr);
-
-        // Ring buffer for momentary/short-term calculation
-        int maxSamples = shortTermWindowSamples + (int) sr; // 3s + 1s padding
-        for (int ch = 0; ch < 2; ++ch)
-            squaredBuffer[ch].assign ((size_t) maxSamples, 0.0);
-
-        writePos = 0;
-        samplesWritten = 0;
-
-        // Integrated loudness: accumulate gated blocks
-        gatedBlocksSum = 0.0;
-        gatedBlocksCount = 0;
-        ungatedBlocks.clear();
-
-        momentaryLUFS = -100.0;
-        shortTermLUFS = -100.0;
-        integratedLUFS = -100.0;
+        hopSamples = std::max (1, (int) std::lround (0.1 * sr));
+        reset();
     }
 
     void reset()
     {
         for (int ch = 0; ch < 2; ++ch)
-        {
-            shelfState[ch] = {};
-            hpState[ch] = {};
-            std::fill (squaredBuffer[ch].begin(), squaredBuffer[ch].end(), 0.0);
-        }
-        writePos = 0;
-        samplesWritten = 0;
-        intBlockCounter = 0;
-        gatedBlocksSum = 0.0;
-        gatedBlocksCount = 0;
-        ungatedBlocks.clear();
-        momentaryLUFS = -100.0;
-        shortTermLUFS = -100.0;
-        integratedLUFS = -100.0;
+            shelfState[ch] = hpState[ch] = {};
+        hopEnergy.fill (0.0);
+        hopIndex = 0;
+        hopsDone = 0;
+        currentEnergy = 0.0;
+        currentCount = 0;
+        histCount.fill (0);
+        histPower.fill (0.0);
+        gatedTotalPower = 0.0;
+        gatedTotalCount = 0;
+        lraMeter.reset();
+        momentaryLUFS = shortTermLUFS = integratedLUFS = -100.0;
     }
 
-    // Push a block of audio samples (interleaved or per-channel)
     void pushBlock (const float* const* channelData, int numChannels, int numSamples)
     {
-        int ch = std::min (numChannels, 2);
+        const int ch = std::min (numChannels, 2);
+        if (ch <= 0)
+            return;
 
         for (int i = 0; i < numSamples; ++i)
         {
-            int bufSize = (int) squaredBuffer[0].size();
-
+            double e = 0.0;
             for (int c = 0; c < ch; ++c)
             {
-                // Apply K-weighting
-                double sample = (double) channelData[c][i];
-                double filtered = applyKWeighting (sample, c);
-
-                // Store squared sample
-                squaredBuffer[(size_t) c][(size_t) writePos] = filtered * filtered;
+                const double y = applyKWeighting ((double) channelData[c][i], c);
+                e += y * y;
             }
-
-            // For mono, duplicate to second channel
             if (ch == 1)
-                squaredBuffer[1][(size_t) writePos] = squaredBuffer[0][(size_t) writePos];
+                e *= 2.0; // dual mono
 
-            writePos = (writePos + 1) % bufSize;
-            samplesWritten++;
+            currentEnergy += e;
+            if (++currentCount >= hopSamples)
+                finishHop();
         }
-
-        updateLoudness();
     }
 
     double getMomentaryLUFS() const { return momentaryLUFS; }
     double getShortTermLUFS() const { return shortTermLUFS; }
     double getIntegratedLUFS() const { return integratedLUFS; }
+    float getLRA() const { return lraMeter.getLRA(); }
 
 private:
-    // Biquad state
-    struct BiquadState
-    {
-        double x1 = 0.0, x2 = 0.0;
-        double y1 = 0.0, y2 = 0.0;
-    };
+    struct BiquadState { double x1 = 0.0, x2 = 0.0, y1 = 0.0, y2 = 0.0; };
+    struct BiquadCoeffs { double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0; };
 
-    // Biquad coefficients
-    struct BiquadCoeffs
-    {
-        double b0 = 1.0, b1 = 0.0, b2 = 0.0;
-        double a1 = 0.0, a2 = 0.0;
-    };
+    static constexpr int kHopsShortTerm = 30;   // 3 s
+    static constexpr int kHopsMomentary = 4;    // 400 ms
+    static constexpr double kHistMin = -70.0;
+    static constexpr double kHistBin = 0.01;
+    static constexpr int kHistBins = 8000;      // -70 .. +10 LUFS
 
-    double processBiquad (double input, BiquadState& state, const BiquadCoeffs& c) const
+    static double toLufs (double power) { return power > 1e-20 ? -0.691 + 10.0 * std::log10 (power) : -100.0; }
+
+    static double processBiquad (double input, BiquadState& s, const BiquadCoeffs& c)
     {
-        double output = c.b0 * input + c.b1 * state.x1 + c.b2 * state.x2
-                       - c.a1 * state.y1 - c.a2 * state.y2;
-        state.x2 = state.x1;
-        state.x1 = input;
-        state.y2 = state.y1;
-        state.y1 = output;
-        return output;
+        const double out = c.b0 * input + c.b1 * s.x1 + c.b2 * s.x2 - c.a1 * s.y1 - c.a2 * s.y2;
+        s.x2 = s.x1; s.x1 = input;
+        s.y2 = s.y1; s.y1 = out;
+        return out;
     }
 
-    double applyKWeighting (double sample, int ch)
+    double applyKWeighting (double x, int ch)
     {
-        // Stage 1: High shelf (+4 dB above ~1.5 kHz)
-        double s1 = processBiquad (sample, shelfState[(size_t) ch], shelfCoeffs);
-        // Stage 2: High-pass (~38 Hz, 12 dB/oct)
-        double s2 = processBiquad (s1, hpState[(size_t) ch], hpCoeffs);
-        return s2;
+        return processBiquad (processBiquad (x, shelfState[ch], shelfCoeffs), hpState[ch], hpCoeffs);
     }
 
     void computeKWeightCoefficients()
     {
-        // Stage 1: Pre-filter (high shelf) - from ITU-R BS.1770-4
-        // These are the exact coefficients for 48 kHz from the standard.
-        // For other sample rates, we recompute using the analog prototype.
-        double fc1 = 1681.974450955533;
-        double G = 3.999843853973347;  // dB
-        double Q1 = 0.7071752369554196;
+        constexpr double pi = 3.14159265358979323846;
 
-        double A1 = std::pow (10.0, G / 40.0);
-        double w01 = 2.0 * 3.14159265358979323846 * fc1 / sr;
-        double alpha1 = std::sin (w01) / (2.0 * Q1);
+        // Stage 1: high shelf (+4 dB), BS.1770-4 analog prototype
+        {
+            const double f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+            const double K = std::tan (pi * f0 / sr);
+            const double Vh = std::pow (10.0, G / 20.0);
+            const double Vb = std::pow (Vh, 0.4996667741545416);
+            const double a0 = 1.0 + K / Q + K * K;
+            shelfCoeffs.b0 = (Vh + Vb * K / Q + K * K) / a0;
+            shelfCoeffs.b1 = 2.0 * (K * K - Vh) / a0;
+            shelfCoeffs.b2 = (Vh - Vb * K / Q + K * K) / a0;
+            shelfCoeffs.a1 = 2.0 * (K * K - 1.0) / a0;
+            shelfCoeffs.a2 = (1.0 - K / Q + K * K) / a0;
+        }
 
-        double a0s = (A1 + 1.0) - (A1 - 1.0) * std::cos (w01) + 2.0 * std::sqrt (A1) * alpha1;
-        shelfCoeffs.b0 = (A1 * ((A1 + 1.0) + (A1 - 1.0) * std::cos (w01) + 2.0 * std::sqrt (A1) * alpha1)) / a0s;
-        shelfCoeffs.b1 = (-2.0 * A1 * ((A1 - 1.0) + (A1 + 1.0) * std::cos (w01))) / a0s;
-        shelfCoeffs.b2 = (A1 * ((A1 + 1.0) + (A1 - 1.0) * std::cos (w01) - 2.0 * std::sqrt (A1) * alpha1)) / a0s;
-        shelfCoeffs.a1 = (2.0 * ((A1 - 1.0) - (A1 + 1.0) * std::cos (w01))) / a0s;
-        shelfCoeffs.a2 = ((A1 + 1.0) - (A1 - 1.0) * std::cos (w01) - 2.0 * std::sqrt (A1) * alpha1) / a0s;
-
-        // Stage 2: High-pass filter (~38 Hz)
-        double fc2 = 38.13547087602444;
-        double Q2 = 0.5003270373238773;
-
-        double w02 = 2.0 * 3.14159265358979323846 * fc2 / sr;
-        double alpha2 = std::sin (w02) / (2.0 * Q2);
-        double cos_w02 = std::cos (w02);
-
-        double a0h = 1.0 + alpha2;
-        hpCoeffs.b0 = ((1.0 + cos_w02) / 2.0) / a0h;
-        hpCoeffs.b1 = (-(1.0 + cos_w02)) / a0h;
-        hpCoeffs.b2 = ((1.0 + cos_w02) / 2.0) / a0h;
-        hpCoeffs.a1 = (-2.0 * cos_w02) / a0h;
-        hpCoeffs.a2 = (1.0 - alpha2) / a0h;
+        // Stage 2: RLB high-pass (~38 Hz). Numerator is (1, -2, 1) per the standard.
+        {
+            const double f0 = 38.13547087602444, Q = 0.5003270373238773;
+            const double K = std::tan (pi * f0 / sr);
+            const double a0 = 1.0 + K / Q + K * K;
+            hpCoeffs.b0 = 1.0;
+            hpCoeffs.b1 = -2.0;
+            hpCoeffs.b2 = 1.0;
+            hpCoeffs.a1 = 2.0 * (K * K - 1.0) / a0;
+            hpCoeffs.a2 = (1.0 - K / Q + K * K) / a0;
+        }
     }
 
-    void updateLoudness()
+    void finishHop()
     {
-        // Momentary loudness (400ms)
-        if (samplesWritten >= momentaryWindowSamples)
+        hopEnergy[(size_t) hopIndex] = currentEnergy;
+        hopIndex = (hopIndex + 1) % kHopsShortTerm;
+        ++hopsDone;
+        currentEnergy = 0.0;
+        currentCount = 0;
+
+        auto sumLast = [this] (int hops)
         {
-            double sum = computeMeanSquare (momentaryWindowSamples);
-            momentaryLUFS = (sum > 1e-20) ? -0.691 + 10.0 * std::log10 (sum) : -100.0;
-        }
+            double s = 0.0;
+            for (int k = 1; k <= hops; ++k)
+                s += hopEnergy[(size_t) ((hopIndex - k + kHopsShortTerm) % kHopsShortTerm)];
+            return s / ((double) hops * hopSamples);
+        };
 
-        // Short-term loudness (3s)
-        if (samplesWritten >= shortTermWindowSamples)
+        if (hopsDone >= kHopsMomentary)
         {
-            double sum = computeMeanSquare (shortTermWindowSamples);
-            shortTermLUFS = (sum > 1e-20) ? -0.691 + 10.0 * std::log10 (sum) : -100.0;
-        }
+            const double blockPower = sumLast (kHopsMomentary);
+            momentaryLUFS = toLufs (blockPower);
 
-        // Integrated loudness with gating (every 400ms block)
-        int hopSamples = momentaryWindowSamples / 4; // 100ms hop
-        intBlockCounter++;
-        if (intBlockCounter >= hopSamples && samplesWritten >= momentaryWindowSamples)
-        {
-            intBlockCounter = 0;
-            double blockPower = computeMeanSquare (momentaryWindowSamples);
-            double blockLUFS = (blockPower > 1e-20) ? -0.691 + 10.0 * std::log10 (blockPower) : -100.0;
-
-            // Absolute gate: -70 LUFS
-            if (blockLUFS > -70.0)
-                ungatedBlocks.push_back (blockPower);
-
-            // Relative gate: compute relative threshold
-            if (! ungatedBlocks.empty())
+            // Gating block (400 ms, 75 % overlap) for integrated loudness
+            if (momentaryLUFS > kHistMin)
             {
-                double avgPower = std::accumulate (ungatedBlocks.begin(), ungatedBlocks.end(), 0.0)
-                                  / (double) ungatedBlocks.size();
-                double relativeThreshLUFS = -0.691 + 10.0 * std::log10 (avgPower) - 10.0;
-
-                double gatedSum = 0.0;
-                int gatedCount = 0;
-                for (double bp : ungatedBlocks)
-                {
-                    double bpLUFS = (bp > 1e-20) ? -0.691 + 10.0 * std::log10 (bp) : -100.0;
-                    if (bpLUFS > relativeThreshLUFS)
-                    {
-                        gatedSum += bp;
-                        gatedCount++;
-                    }
-                }
-
-                integratedLUFS = (gatedCount > 0 && gatedSum > 1e-20)
-                    ? -0.691 + 10.0 * std::log10 (gatedSum / (double) gatedCount)
-                    : -100.0;
+                const int bin = std::clamp ((int) std::floor ((momentaryLUFS - kHistMin) / kHistBin), 0, kHistBins - 1);
+                histCount[(size_t) bin]++;
+                histPower[(size_t) bin] += blockPower;
+                gatedTotalPower += blockPower;
+                gatedTotalCount++;
+                updateIntegrated();
             }
         }
+
+        if (hopsDone >= kHopsShortTerm)
+        {
+            shortTermLUFS = toLufs (sumLast (kHopsShortTerm));
+            lraMeter.addShortTerm (shortTermLUFS);
+        }
     }
 
-    double computeMeanSquare (int windowSamples) const
+    void updateIntegrated()
     {
-        int bufSize = (int) squaredBuffer[0].size();
-        double sum = 0.0;
-        int startPos = (writePos - windowSamples + bufSize) % bufSize;
-
-        for (int i = 0; i < windowSamples; ++i)
+        const double relGate = toLufs (gatedTotalPower / (double) gatedTotalCount) - 10.0;
+        const int firstBin = std::clamp ((int) std::floor ((relGate - kHistMin) / kHistBin) + 1, 0, kHistBins);
+        double p = 0.0;
+        long long n = 0;
+        for (int b = firstBin; b < kHistBins; ++b)
         {
-            int idx = (startPos + i) % bufSize;
-            // Sum both channels (equal weighting for L/R per BS.1770)
-            sum += squaredBuffer[0][(size_t) idx] + squaredBuffer[1][(size_t) idx];
+            n += histCount[(size_t) b];
+            p += histPower[(size_t) b];
         }
-
-        return sum / (double) windowSamples;
+        integratedLUFS = n > 0 ? toLufs (p / (double) n) : -100.0;
     }
 
     double sr = 48000.0;
-    int channels = 2;
+    BiquadCoeffs shelfCoeffs, hpCoeffs;
+    BiquadState shelfState[2], hpState[2];
 
-    // K-weighting filter
-    BiquadCoeffs shelfCoeffs;
-    BiquadCoeffs hpCoeffs;
-    BiquadState shelfState[2];
-    BiquadState hpState[2];
+    int hopSamples = 4800;
+    std::array<double, kHopsShortTerm> hopEnergy {};
+    int hopIndex = 0;
+    long long hopsDone = 0;
+    double currentEnergy = 0.0;
+    int currentCount = 0;
 
-    // Squared sample ring buffers (per channel)
-    std::vector<double> squaredBuffer[2];
-    int writePos = 0;
-    int samplesWritten = 0;
+    std::array<int, kHistBins> histCount {};
+    std::array<double, kHistBins> histPower {};
+    double gatedTotalPower = 0.0;
+    long long gatedTotalCount = 0;
 
-    int momentaryWindowSamples = 19200;  // 400ms at 48kHz
-    int shortTermWindowSamples = 144000; // 3s at 48kHz
-    int intBlockCounter = 0;
+    LoudnessRangeMeter lraMeter;
 
-    // Integrated loudness gating
-    double gatedBlocksSum = 0.0;
-    int gatedBlocksCount = 0;
-    std::vector<double> ungatedBlocks;
-
-    // Results
     double momentaryLUFS = -100.0;
     double shortTermLUFS = -100.0;
     double integratedLUFS = -100.0;
