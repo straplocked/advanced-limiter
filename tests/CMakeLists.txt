@@ -13,6 +13,7 @@ add_executable(AdvancedLimiterTests
     DitherTests.cpp
     ProcessorTests.cpp
     Benchmark.cpp
+    Screenshots.cpp
 )
 
 target_compile_features(AdvancedLimiterTests PRIVATE cxx_std_20)

@@ -23,9 +23,13 @@ int main (int argc, char** argv)
     const juce::String filter = argc > 1 ? juce::String (argv[1]) : juce::String();
 
     juce::Array<juce::UnitTest*> selected;
-    const juce::String category = filter.equalsIgnoreCase ("bench") ? "Benchmark" : "AdvancedLimiter";
+    // Opt-in categories: "bench" (CPU benchmark), "screenshots" (documentation
+    // renders, see Screenshots.cpp; set ADVANCED_LIMITER_SHOT_DIR for the output)
+    const juce::String category = filter.equalsIgnoreCase ("bench")       ? "Benchmark"
+                                : filter.equalsIgnoreCase ("screenshots") ? "Screenshots"
+                                                                          : "AdvancedLimiter";
     for (auto* t : juce::UnitTest::getTestsInCategory (category))
-        if (filter.isEmpty() || category == "Benchmark" || t->getName().containsIgnoreCase (filter))
+        if (filter.isEmpty() || category != "AdvancedLimiter" || t->getName().containsIgnoreCase (filter))
             selected.add (t);
 
     runner.runTests (selected);

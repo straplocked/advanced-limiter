@@ -26,7 +26,7 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | `delta` | Delta | Bool | off/on | off | -- |
 | `display_mode` | Display Mode | Choice | 0-4 | 1 | -- |
 | `meter_scale` | Meter Scale | Choice | 0-5 | 1 | -- |
-| `loudness_target` | Loudness Target | Choice | 0-3 | 0 | -- |
+| `loudness_target` | Loudness Target | Choice | 0-4 | 0 | -- |
 | `loudness_time` | Loudness Time | Choice | 0-2 | 0 | -- |
 | `bypass` | Bypass | Bool | off/on | off | -- |
 
@@ -97,12 +97,16 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 
 ### Loudness Target (`loudness_target`)
 
-| Value | Name |
-|-------|------|
-| 0 | Off |
-| 1 | -23 LUFS (EBU R128) |
-| 2 | -16 LUFS (Streaming) |
-| 3 | -14 LUFS (Streaming) |
+| Value | Name | Delivery true-peak max |
+|-------|------|------|
+| 0 | Off | -- |
+| 1 | -23 LUFS (EBU R128) | -1 dBTP |
+| 2 | -16 LUFS (Apple Music) | -1 dBTP |
+| 3 | -14 LUFS (Spotify / YouTube) | -1 dBTP |
+| 4 | -24 LKFS (ATSC A/85) | -2 dBTP |
+
+The table lives in `source/metering/LoudnessTargets.h`. Its order is saved
+state (APVTS stores the choice index), so new targets are only ever appended.
 
 ## Parameter Architecture
 

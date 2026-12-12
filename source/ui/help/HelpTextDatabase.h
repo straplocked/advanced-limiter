@@ -56,6 +56,7 @@ inline juce::String getHelpText (const juce::String& componentID)
         { "controls.displayMode",   "Display Mode \xe2\x80\x94 controls the scrolling speed of the level display: SlowDown, Fast, Slow, Infinite (no decay), or Off." },
 
         // ==================== Loudness ====================
+        { "loudness.target",     "Loudness Target \xe2\x80\x94 click to choose a delivery target (EBU R128, Apple Music, Spotify/YouTube, ATSC A/85). The bar shows short-term loudness against the target marker; the number is the Input Gain change that reaches the integrated target (\">=\" while limiting). A yellow \"!\" means the output ceiling is above the spec's true-peak maximum." },
         { "loudness.reset",      "Reset Loudness \xe2\x80\x94 resets the integrated loudness and LRA measurements to start fresh." },
     };
 

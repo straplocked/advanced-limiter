@@ -10,11 +10,13 @@
  */
 
 #include "LoudnessPanel.h"
+#include "../../parameters/ParameterIDs.h"
 #include <cmath>
 
 LoudnessPanel::LoudnessPanel (LevelMeterData& md)
     : meterData (md)
 {
+    setComponentID ("loudness.target");
     resetButton.setComponentID ("loudness.reset");
     resetButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     resetButton.setColour (juce::TextButton::textColourOffId, ColourPalette::textDim());
@@ -40,7 +42,65 @@ void LoudnessPanel::timerCallback()
     peakGR = frame.peakGR;
     avgGR = frame.avgGR;
     clipCount = frame.clipCount;
+    truePeakMax = std::max (frame.truePeakL, frame.truePeakR);
+    if (rawTarget != nullptr)
+        loudnessTarget = (int) rawTarget->load();
+    if (rawCeiling != nullptr)
+        ceilingDb = rawCeiling->load();
     repaint();
+}
+
+void LoudnessPanel::attachToParameters (juce::AudioProcessorValueTreeState& apvts)
+{
+    targetParam = apvts.getParameter (ParamIDs::kLoudnessTarget);
+    rawTarget = apvts.getRawParameterValue (ParamIDs::kLoudnessTarget);
+    rawCeiling = apvts.getRawParameterValue (ParamIDs::kOutputLevel);
+    if (rawTarget != nullptr)
+        loudnessTarget = (int) rawTarget->load();
+    if (rawCeiling != nullptr)
+        ceilingDb = rawCeiling->load();
+}
+
+void LoudnessPanel::mouseMove (const juce::MouseEvent& e)
+{
+    const bool overTarget = targetArea.contains (e.position);
+    setMouseCursor (overTarget ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void LoudnessPanel::mouseUp (const juce::MouseEvent& e)
+{
+    if (targetArea.contains (e.position) && e.mouseWasClicked())
+        showTargetMenu();
+}
+
+void LoudnessPanel::showTargetMenu()
+{
+    if (targetParam == nullptr)
+        return;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Loudness target");
+    for (int i = 0; i < LoudnessTargets::kNumPresets; ++i)
+    {
+        const auto& p = LoudnessTargets::get (i);
+        juce::String text (p.name);
+        if (LoudnessTargets::isActive (i))
+            text << "   max " << juce::String (p.maxTruePeakDb, 0) << " dBTP";
+        menu.addItem (i + 1, text, true, i == loudnessTarget);
+    }
+
+    juce::Component::SafePointer<LoudnessPanel> safeThis (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (targetArea.toNearestInt())),
+                        [safeThis] (int result)
+                        {
+                            if (safeThis == nullptr || result <= 0 || safeThis->targetParam == nullptr)
+                                return;
+                            auto* param = safeThis->targetParam;
+                            param->beginChangeGesture();
+                            param->setValueNotifyingHost (param->convertTo0to1 ((float) (result - 1)));
+                            param->endChangeGesture();
+                            safeThis->setLoudnessTarget (result - 1);
+                        });
 }
 
 void LoudnessPanel::setLoudnessTarget (int target)
@@ -155,33 +215,94 @@ void LoudnessPanel::paint (juce::Graphics& g)
         xPos += 60.0f;
     }
 
-    // Loudness target indicator
-    if (loudnessTarget > 0)
+    // True-peak maximum since the last reset (BS.1770-4 meter, both channels)
     {
-        float targetLUFS = 0.0f;
-        switch (loudnessTarget)
+        g.setFont (Fonts::getBody (10.0f));
+        g.setColour (ColourPalette::truePeakMarker());
+        g.drawText ("TP:", xPos, 0.0f, 20.0f, textH, juce::Justification::centredLeft);
+        xPos += 20.0f;
+
+        g.setFont (Fonts::getBold (11.0f));
+        g.setColour (truePeakMax > ceilingDb + 0.05f ? ColourPalette::meterRed() : ColourPalette::textBright());
+        g.drawText (truePeakMax > -99.0f ? juce::String (truePeakMax, 1) : juce::String ("---"),
+                    xPos, 0.0f, 40.0f, textH, juce::Justification::centredLeft);
+        xPos += 44.0f;
+    }
+
+    // Loudness target: clickable label, bar with target marker, gain to target
+    {
+        const float right = bounds.getRight() - 33.0f;   // reset button
+        const bool active = LoudnessTargets::isActive (loudnessTarget);
+        const auto& preset = LoudnessTargets::get (loudnessTarget);
+
+        g.setColour (ColourPalette::bevelLight().withAlpha (0.3f));
+        g.drawLine (xPos + 2.0f, 6.0f, xPos + 2.0f, textH - 6.0f, 0.5f);
+        xPos += 8.0f;
+
+        constexpr float labelW = 86.0f;
+        constexpr float gainW = 64.0f;
+        targetArea = { xPos, 4.0f, std::min (labelW, std::max (0.0f, right - xPos)), textH - 8.0f };
+
+        g.setColour (ColourPalette::bevelLight().withAlpha (0.25f));
+        g.drawRoundedRectangle (targetArea.reduced (0.5f), 3.0f, 0.75f);
+
+        const bool specWarning = LoudnessTargets::ceilingExceedsSpec (loudnessTarget, ceilingDb);
+        g.setFont (Fonts::getBody (9.5f));
+        g.setColour (specWarning ? ColourPalette::grPeakLabel() : ColourPalette::loudnessTarget());
+        const juce::String label = active ? juce::String (preset.lufs, 0) + " " + preset.shortName
+                                          : juce::String ("Target: Off");
+        // "!" when the ceiling is above the spec's true-peak maximum
+        g.drawFittedText (label + (specWarning ? " !" : "") + juce::String (juce::CharPointer_UTF8 (" \xe2\x96\xbe")),
+                          targetArea.reduced (4.0f, 0.0f).toNearestInt(), juce::Justification::centredLeft, 1, 0.8f);
+        xPos += labelW + 6.0f;
+
+        if (active)
         {
-            case 1: targetLUFS = -23.0f; break;
-            case 2: targetLUFS = -16.0f; break;
-            case 3: targetLUFS = -14.0f; break;
-            default: break;
-        }
+            const auto statusNow = LoudnessTargets::status (integrated, preset.lufs);
+            const juce::Colour statusColour = statusNow == LoudnessTargets::Status::onTarget ? ColourPalette::meterGreen()
+                                            : statusNow == LoudnessTargets::Status::above    ? ColourPalette::meterRed()
+                                                                                             : ColourPalette::loudnessTarget();
 
-        g.setFont (Fonts::getBody (9.0f));
-        g.setColour (ColourPalette::loudnessTarget());
+            // Bar: target - 12 LU .. target + 6 LU, short-term fill, integrated tick
+            const float barW = std::min (96.0f, right - xPos - gainW);
+            if (barW >= 40.0f)
+            {
+                const float lo = preset.lufs - 12.0f, hi = preset.lufs + 6.0f;
+                auto toX = [&] (float lufs) { return xPos + barW * std::clamp ((lufs - lo) / (hi - lo), 0.0f, 1.0f); };
+                const juce::Rectangle<float> bar (xPos, textH * 0.5f - 4.0f, barW, 8.0f);
 
-        juce::String targetStr = "Target: " + juce::String ((int) targetLUFS) + " LUFS";
-        g.drawText (targetStr, xPos, 0.0f, 121.0f, textH, juce::Justification::centredLeft);
+                g.setColour (ColourPalette::curveArea());
+                g.fillRoundedRectangle (bar, 2.0f);
+                if (shortTerm > LoudnessTargets::kNoReading)
+                {
+                    g.setColour (statusColour.withAlpha (0.55f));
+                    g.fillRoundedRectangle (bar.withRight (toX (shortTerm)), 2.0f);
+                }
+                if (integrated > LoudnessTargets::kNoReading)
+                {
+                    g.setColour (ColourPalette::gainReduction());
+                    g.fillRect (toX (integrated) - 1.0f, bar.getY() - 1.0f, 2.0f, bar.getHeight() + 2.0f);
+                }
+                // Target marker: line plus a small triangle above it
+                const float tx = toX (preset.lufs);
+                g.setColour (ColourPalette::textBright());
+                g.drawLine (tx, bar.getY() - 2.0f, tx, bar.getBottom() + 2.0f, 1.0f);
+                juce::Path tri;
+                tri.addTriangle (tx - 3.0f, bar.getY() - 6.0f, tx + 3.0f, bar.getY() - 6.0f, tx, bar.getY() - 2.0f);
+                g.fillPath (tri);
+                xPos += barW + 6.0f;
+            }
 
-        // Draw small colored indicator showing if we're above/below target
-        if (integrated > -99.0f)
-        {
-            float diff = integrated - targetLUFS;
-            juce::Colour indicatorColour = (std::abs (diff) < 1.0f)
-                ? ColourPalette::meterGreen()
-                : (diff > 0.0f ? ColourPalette::meterRed() : ColourPalette::loudnessTarget());
-            g.setColour (indicatorColour);
-            g.fillEllipse (xPos + 123.0f, textH * 0.5f - 3.3f, 6.6f, 6.6f);
+            // Gain to target (input gain change that reaches the integrated target)
+            const auto est = LoudnessTargets::gainToTarget (integrated, preset.lufs, avgGR);
+            juce::String gainStr ("---");
+            if (est.valid)
+                gainStr = juce::String (est.atLeast ? ">=" : "") + (est.gainDb >= 0.0f ? "+" : "")
+                          + juce::String (est.gainDb, 1) + " dB";
+            g.setFont (Fonts::getBold (10.5f));
+            g.setColour (est.valid ? statusColour : ColourPalette::axisText());
+            g.drawFittedText (gainStr, juce::Rectangle<float> (xPos, 0.0f, std::max (0.0f, right - xPos), textH).toNearestInt(),
+                              juce::Justification::centredLeft, 1, 0.8f);
         }
     }
 }

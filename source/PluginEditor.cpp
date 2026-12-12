@@ -56,13 +56,12 @@ AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
     auto& apvts = p.getAPVTS();
     apvts.addParameterListener (ParamIDs::kDisplayMode, this);
     apvts.addParameterListener (ParamIDs::kMeterScale, this);
-    apvts.addParameterListener (ParamIDs::kLoudnessTarget, this);
 
     // Apply initial values
     limiterDisplay.setDisplayMode ((int) *apvts.getRawParameterValue (ParamIDs::kDisplayMode));
     limiterDisplay.setMeterScale ((int) *apvts.getRawParameterValue (ParamIDs::kMeterScale));
     levelMeter.setMeterScale ((int) *apvts.getRawParameterValue (ParamIDs::kMeterScale));
-    loudnessPanel.setLoudnessTarget ((int) *apvts.getRawParameterValue (ParamIDs::kLoudnessTarget));
+    loudnessPanel.attachToParameters (apvts);
 
     setSize (Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight);
     setResizable (true, true);
@@ -74,7 +73,6 @@ AdvancedLimiterEditor::~AdvancedLimiterEditor()
     auto& apvts = processorRef.getAPVTS();
     apvts.removeParameterListener (ParamIDs::kDisplayMode, this);
     apvts.removeParameterListener (ParamIDs::kMeterScale, this);
-    apvts.removeParameterListener (ParamIDs::kLoudnessTarget, this);
     setLookAndFeel (nullptr);
 }
 
@@ -88,8 +86,6 @@ void AdvancedLimiterEditor::parameterChanged (const juce::String& parameterID, f
         limiterDisplay.setMeterScale (val);
         levelMeter.setMeterScale (val);
     }
-    else if (parameterID == ParamIDs::kLoudnessTarget)
-        loudnessPanel.setLoudnessTarget (val);
 }
 
 void AdvancedLimiterEditor::paint (juce::Graphics& g)

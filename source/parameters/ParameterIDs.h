@@ -12,6 +12,7 @@
 #pragma once
 
 #include <juce_core/juce_core.h>
+#include "../metering/LoudnessTargets.h"
 
 namespace ParamIDs
 {
@@ -72,7 +73,10 @@ namespace ParamIDs
 
     inline juce::StringArray getLoudnessTargetNames()
     {
-        return { "Off", "-23 LUFS", "-16 LUFS", "-14 LUFS" };
+        juce::StringArray names;
+        for (const auto& p : LoudnessTargets::kPresets)
+            names.add (p.name);
+        return names;
     }
 
     inline juce::StringArray getLoudnessTimeNames()
