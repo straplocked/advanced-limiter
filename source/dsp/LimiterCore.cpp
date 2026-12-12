@@ -29,6 +29,43 @@ namespace
         const float y = knee + range * std::tanh ((a - knee) / range);
         return std::copysign (y, x);
     }
+
+    // scipy.signal.ellip (6, 0.1, 70, 0.84, output='sos'): passband to
+    // 0.42 fs (0.1 dB ripple), >= 70 dB down from 0.455 fs. Normalised, so
+    // the same at every sample rate.
+    constexpr float kClipSos[3][5] = {
+        // b0, b1, b2, a1, a2
+        { 0.36974513f, 0.73712216f, 0.36974513f, 0.81534838f, 0.23657264f },
+        { 1.0f,        1.95625016f, 1.0f,        1.42188469f, 0.69252196f },
+        { 1.0f,        1.92494214f, 1.0f,        1.70689818f, 0.92260820f },
+    };
+}
+
+float LimiterCore::ClipResidualFilter::process (float x) noexcept
+{
+    for (int s = 0; s < 3; ++s)
+    {
+        const auto& c = kClipSos[s];
+        const float y = c[0] * x + z1[s];
+        z1[s] = c[1] * x - c[3] * y + z2[s];
+        z2[s] = c[2] * x - c[4] * y;
+        x = y;
+    }
+    return x;
+}
+
+void LimiterCore::ClipResidualFilter::reset() noexcept
+{
+    for (int s = 0; s < 3; ++s)
+        z1[s] = z2[s] = 0.0f;
+}
+
+void LimiterCore::setBandLimitClip (bool shouldBandLimit)
+{
+    if (bandLimitClip != shouldBandLimit)
+        for (auto& f : clipFilters)
+            f.reset();
+    bandLimitClip = shouldBandLimit;
 }
 
 void LimiterCore::prepare (double sampleRate, int maxDelaySamples)
@@ -59,6 +96,9 @@ void LimiterCore::reset()
 
     for (auto& rs : releaseStages)
         rs.reset();
+
+    for (auto& f : clipFilters)
+        f.reset();
 }
 
 void LimiterCore::updateParameters (int delaySamples, float attackMs, float releaseMs,
@@ -151,7 +191,11 @@ void LimiterCore::process (float** channelData, int numChannels, int numSamples,
 
             // Style soft clip, relative to the ceiling, only above the knee
             if (clip)
-                output = ceilingLinear * kneeClip (output / ceilingLinear, knee);
+            {
+                const float clipped = ceilingLinear * kneeClip (output / ceilingLinear, knee);
+                output = bandLimitClip ? output + clipFilters[(size_t) ch].process (clipped - output)
+                                       : clipped;
+            }
 
             channelData[ch][i] = output;
         }

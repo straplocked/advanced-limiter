@@ -84,11 +84,14 @@ after downsampling and M/S decoding, so it limits exactly what leaves the plugin
   10 ms one-pole release, then a 0.5 ms moving average. The signal is delayed so
   every sample and its +-4 neighbours already carry the gain they need.
 - Verified offline (tests/TruePeakTests.cpp) against an independent 8x
-  reference: the ceiling holds within 0.1 dB on inter-sample-peak torture signals
-  for every style, at 1x and 4x, L/R and M/S. Known limit: styles with a soft
-  clipper at 1x can create aliased content above 0.47 fs that reads up to
-  ~0.15 dB over on the strict reference (a BS.1770 meter still reads under the
-  ceiling); use 2x or more oversampling with those styles.
+  reference: the ceiling holds within 0.03 dB on inter-sample-peak torture
+  signals for every style, at 1x and 4x, L/R and M/S.
+- Clipping styles at 1x: the soft clipper's distortion (clipped - unclipped,
+  zero below the knee) passes through a 6th-order elliptic low-pass at 0.42 fs
+  before it is added back. Without it the clipper aliased energy right up to
+  Nyquist, where the 64-tap detector (and any real DAC filter) is not flat, and
+  the strict reference read up to +0.14 dB over the ceiling. Below the knee the
+  output is bit-identical; at 2x and above the clipper is unchanged.
 
 ### Dithering
 

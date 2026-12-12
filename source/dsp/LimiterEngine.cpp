@@ -131,6 +131,7 @@ void LimiterEngine::updateParameters (const LimiterParameters& params)
         appliedOversample = cachedParams.oversample;
     }
 
+    limiterCore.setBandLimitClip (oversampler.getFactor() == 1);
     limiterCore.updateParameters (
         appliedLookaheadBase * oversampler.getFactor(),
         params.attackMs,

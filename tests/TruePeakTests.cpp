@@ -114,7 +114,7 @@ public:
     void runTest() override
     {
         // Tolerance against an independent 8x reference interpolator.
-        constexpr double kToleranceDb = 0.1;
+        constexpr double kToleranceDb = 0.03;
         constexpr float kCeiling = -1.0f;
 
         for (double sr : { 44100.0, 96000.0 })
@@ -158,12 +158,10 @@ public:
                         logMessage ("   worst true peak " + juce::String (worst, 3) + " dBTP (signal "
                                     + juce::String (worstSignal) + "), BS.1770 meter " + juce::String (worstBs1770, 3)
                                     + ", ceiling " + juce::String (kCeiling));
-                        // Known limitation: styles with a soft clipper, at 1x, create
-                        // aliased content above 0.47 fs that the limiter's detector is
-                        // not designed to see; the strict 8x reference then reads up to
-                        // ~0.15 dB over (the BS.1770 meter still holds). Use >= 2x.
-                        const bool clippingStyleAt1x = os == 0 && getStyleBehavior ((LimiterStyle) style).clipAmount > 0.0f;
-                        expectLessOrEqual (worst, (double) kCeiling + (clippingStyleAt1x ? 0.2 : kToleranceDb),
+                        // Includes the clipping styles at 1x: their clip distortion is
+                        // band-limited, so nothing reaches the 0.47-0.5 fs band the
+                        // limiter's detector cannot see.
+                        expectLessOrEqual (worst, (double) kCeiling + kToleranceDb,
                                            "true peak exceeds ceiling (8x reference)");
                         expectLessOrEqual (worstBs1770, (double) kCeiling + 0.01,
                                            "true peak exceeds ceiling (BS.1770-4 meter)");
@@ -217,5 +215,62 @@ public:
     }
 };
 
+/** At 1x the style clipper's distortion is band-limited (LimiterCore). */
+class ClipBandLimitTest : public juce::UnitTest
+{
+public:
+    ClipBandLimitTest() : juce::UnitTest ("Style clip at 1x is band-limited", "AdvancedLimiter") {}
+
+    /** Fraction of the energy above `fromFs` (fraction of fs), Hann-windowed FFT average. */
+    static double bandEnergyFraction (const float* x, int n, double fromFs)
+    {
+        constexpr int order = 12, size = 1 << order;
+        juce::dsp::FFT fft (order);
+        std::vector<float> buf (2 * size);
+        double total = 0.0, band = 0.0;
+        for (int start = 0; start + size <= n; start += size / 2)
+        {
+            for (int i = 0; i < size; ++i)
+                buf[(size_t) i] = x[start + i] * (float) (0.5 - 0.5 * std::cos (2.0 * kPi * i / size));
+            std::fill (buf.begin() + size, buf.end(), 0.0f);
+            fft.performFrequencyOnlyForwardTransform (buf.data());
+            for (int k = 1; k <= size / 2; ++k)
+            {
+                const double e = (double) buf[(size_t) k] * buf[(size_t) k];
+                total += e;
+                if ((double) k / size >= fromFs)
+                    band += e;
+            }
+        }
+        return band / std::max (total, 1e-30);
+    }
+
+    void runTest() override
+    {
+        for (int style = 0; style < 8; ++style)
+        {
+            if (getStyleBehavior ((LimiterStyle) style).clipAmount <= 0.0f)
+                continue;
+
+            beginTest ("style " + juce::String (style) + ": no clip energy above 0.46 fs at 1x");
+            // 3.1 kHz sine driven 8 dB into the ceiling, sample-peak mode so only
+            // the core (and its clipper) shapes the waveform
+            Harness h (44100.0, 512);
+            h.set (ParamIDs::kOutputLevel, -1.0f);
+            h.set (ParamIDs::kInputGain, 8.0f);
+            h.set (ParamIDs::kTruePeak, 0.0f);
+            h.set (ParamIDs::kLimiterStyle, (float) style);
+            h.set (ParamIDs::kOversample, 0.0f);
+            h.prepare();
+            const int n = 44100;
+            auto out = h.run (makeSine (44100.0, 3100.0, 0.9, n));
+            const double frac = bandEnergyFraction (out.getReadPointer (0) + 4410, n - 4410, 0.46);
+            logMessage ("   energy above 0.46 fs: " + juce::String (10.0 * std::log10 (frac + 1e-30), 1) + " dB");
+            expectLessOrEqual (10.0 * std::log10 (frac + 1e-30), -60.0);
+        }
+    }
+};
+
 static TruePeakCeilingTest truePeakCeilingTest;
+static ClipBandLimitTest clipBandLimitTest;
 static TruePeakDetectorTest truePeakDetectorTest;

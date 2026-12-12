@@ -47,6 +47,13 @@ public:
 
     int getLatencySamples() const { return delay; }
 
+    /** At 1x (no oversampling) the style soft clip's distortion is low-passed
+        (0.42 fs, 6th-order elliptic) before it is added back, so the clipper
+        does not put aliased energy right up to Nyquist, where no practical
+        true-peak detector (or DAC) can see the inter-sample peaks it makes.
+        The signal below the clip knee is untouched (bit-transparent). */
+    void setBandLimitClip (bool shouldBandLimit);
+
 private:
     std::array<TransientStage, 2> transientStages;
     std::array<ReleaseStage, 2> releaseStages;
@@ -58,4 +65,13 @@ private:
     float releaseLinkAmount = 1.0f;
     LimiterStyleBehavior styleBehavior = getStyleBehavior (LimiterStyle::Transparent);
     int delay = 0;
+
+    bool bandLimitClip = false;
+    struct ClipResidualFilter
+    {
+        float z1[3] {}, z2[3] {};
+        float process (float x) noexcept;
+        void reset() noexcept;
+    };
+    std::array<ClipResidualFilter, 2> clipFilters;
 };
