@@ -19,7 +19,7 @@ namespace
     {
         for (int ch = 0; ch < b.getNumChannels(); ++ch)
             for (int i = 0; i < b.getNumSamples(); ++i)
-                if (! std::isfinite (b.getSample (ch, i)))
+                if (! std::isfinite (b.getSample (ch, i)) || std::abs (b.getSample (ch, i)) > 1.0e6f)
                     return false;
         return true;
     }
@@ -118,6 +118,20 @@ public:
             expectLessOrEqual ((double) out.getMagnitude (0, 0, 9600), 1.0);
         }
 
+        beginTest ("NaN / Inf input does not poison the processor");
+        {
+            Harness h (48000.0, 256);
+            h.set (ParamIDs::kOversample, 1.0f);
+            h.prepare();
+            auto bad = makeSine (48000.0, 1000.0, 0.5, 1024);
+            bad.setSample (0, 100, std::numeric_limits<float>::quiet_NaN());
+            bad.setSample (1, 200, std::numeric_limits<float>::infinity());
+            bad.setSample (0, 300, -std::numeric_limits<float>::infinity());
+            h.run (bad);
+            auto out = h.run (makeSine (48000.0, 1000.0, 0.5, 9600));
+            expect (allFinite (out), "non-finite output after a NaN/Inf input sample");
+        }
+
         beginTest ("Mono layout processes");
         {
             Harness h (48000.0, 512, 1);
@@ -147,6 +161,7 @@ public:
             { ParamIDs::kBypass,        0.0f,  1.0f },
             { ParamIDs::kBypass,        1.0f,  0.0f },
             { ParamIDs::kDelta,         0.0f,  1.0f },
+            { ParamIDs::kAudition,      0.0f,  1.0f },
         };
         for (auto c : changes)
         {

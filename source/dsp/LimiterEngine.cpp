@@ -12,10 +12,21 @@
 #include "LimiterEngine.h"
 #include "../utils/MathUtils.h"
 #include <cmath>
+#include <cstring>
 #include <algorithm>
 
 namespace
 {
+    /** NaN/Inf -> 0. Bit test, because -ffast-math lets the compiler assume
+        std::isfinite() is always true. One bad host sample would otherwise
+        poison the delay lines and running sums until the plugin is reset. */
+    inline float sanitise (float x) noexcept
+    {
+        uint32_t bits;
+        std::memcpy (&bits, &x, sizeof (bits));
+        return (bits & 0x7f800000u) == 0x7f800000u ? 0.0f : x;
+    }
+
     constexpr float kMaxLookaheadMs = 5.0f;          // Lookahead parameter maximum
     constexpr double kCeilingSlewDbPerSec = 40.0;    // output-level moves are ramped
     constexpr int kRampChunk = 32;                   // sub-block size while ramping
@@ -191,8 +202,9 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
         const size_t w = (size_t) ((dryWrite + i) & dryMask);
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            dryPre[(size_t) ch][w] = data[ch][i];
-            data[ch][i] *= smoothedInputGain;
+            const float x = sanitise (data[ch][i]);
+            dryPre[(size_t) ch][w] = x;
+            data[ch][i] = x * smoothedInputGain;
             dryPost[(size_t) ch][w] = data[ch][i];
         }
     }
@@ -275,10 +287,11 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
 
     // 8. Monitoring (delta, unity gain), dither, bypass crossfade
     const int latency = getLatencySamples();
-    const float deltaTarget = cachedParams.delta ? 1.0f : 0.0f;
+    // Audition (listen to what the limiter removes) is the same signal as Delta
+    const float deltaTarget = (cachedParams.delta || cachedParams.audition) ? 1.0f : 0.0f;
     const float bypassTarget = cachedParams.bypass ? 1.0f : 0.0f;
     const float unityTarget = cachedParams.unityGain ? MathUtils::dbToGain (-cachedParams.inputGain) : 1.0f;
-    const bool monitoring = cachedParams.delta || cachedParams.unityGain || deltaMix > 0.0f
+    const bool monitoring = deltaTarget > 0.0f || cachedParams.unityGain || deltaMix > 0.0f
                             || std::abs (smoothedUnityGain - 1.0f) > 1e-6f;
     dithering.setOutputLimit (monitoring ? 1.0f : ceilingLinear);
 
