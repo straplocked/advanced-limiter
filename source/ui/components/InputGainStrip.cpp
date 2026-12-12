@@ -12,7 +12,7 @@
 #include <cmath>
 #include "InputGainStrip.h"
 #include "../../parameters/ParameterIDs.h"
-#include "ui/LookAndFeel/ValueText.h"
+#include <pfs_core/pfs_core.h>
 
 InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -24,12 +24,12 @@ InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
 
     gainLabel.setText ("GAIN", juce::dontSendNotification);
     gainLabel.setJustificationType (juce::Justification::centred);
-    gainLabel.setFont (Fonts::getBody (9.0f));
+    gainLabel.setFont (pfs::Fonts::getBody (9.0f));
     gainLabel.setColour (juce::Label::textColourId, ColourPalette::textDim());
     addAndMakeVisible (gainLabel);
 
     gainValue.setJustificationType (juce::Justification::centred);
-    gainValue.setFont (Fonts::getMono (9.0f));
+    gainValue.setFont (pfs::Fonts::getMono (9.0f));
     gainValue.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (gainValue);
 
@@ -52,9 +52,9 @@ void InputGainStrip::updateValueLabel()
         val = 0.0f;
     juce::String text;
     if (val > 0.0f)
-        text = "+" + ValueText::fixed (val, 1);
+        text = "+" + pfs::ValueText::fixed (val, 1);
     else
-        text = ValueText::fixed (val, 1);
+        text = pfs::ValueText::fixed (val, 1);
     gainValue.setText (text, juce::dontSendNotification);
 }
 

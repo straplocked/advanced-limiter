@@ -4,6 +4,10 @@
 
 Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 16x oversampling. Licensed GPL-3.0-or-later.
 
+## Shared code (pfs-core)
+
+Fonts, value formatting (`pfs::ValueText`), `pfs::TripleBuffer` and the spectrum visualiser live in the shared JUCE module `libs/pfs-core` (submodule, repo straplocked/pfs-core), namespace `pfs`. Include `<pfs_core/pfs_core.h>`. Change shared code there, not in this repo, and keep all four Advanced plugins building.
+
 ## Build Commands
 
 ```bash

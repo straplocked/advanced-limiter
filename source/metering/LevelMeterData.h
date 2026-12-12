@@ -12,7 +12,7 @@
 #pragma once
 
 #include <juce_audio_basics/juce_audio_basics.h>
-#include "../analyzer/TripleBuffer.h"
+#include <pfs_core/pfs_core.h>
 #include "../utils/Constants.h"
 #include "LoudnessMeter.h"
 #include "LoudnessRangeMeter.h"
@@ -67,7 +67,7 @@ public:
     /** Thread-safe (callable from the UI): the reset happens on the next audio block. */
     void resetStatistics();
 
-    TripleBuffer<LimiterMeterFrame>& getBuffer() { return meterBuffer; }
+    pfs::TripleBuffer<LimiterMeterFrame>& getBuffer() { return meterBuffer; }
 
     // Cached latest frame for multi-consumer access (avoids TripleBuffer contention)
     const LimiterMeterFrame& getLatestFrame() const { return latestFrame; }
@@ -88,7 +88,7 @@ private:
     void peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const;
     bool surroundTruePeak = false;
 
-    TripleBuffer<LimiterMeterFrame> meterBuffer;
+    pfs::TripleBuffer<LimiterMeterFrame> meterBuffer;
     LimiterMeterFrame currentFrame;
 
     LoudnessMeter loudnessMeter;

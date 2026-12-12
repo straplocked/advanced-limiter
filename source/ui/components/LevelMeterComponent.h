@@ -15,7 +15,7 @@
 #include "../../metering/LevelMeterData.h"
 #include "../../metering/PeakHoldCalculator.h"
 #include "../LookAndFeel/ColourPalette.h"
-#include "../LookAndFeel/Fonts.h"
+#include <pfs_core/pfs_core.h>
 
 class LevelMeterComponent : public juce::Component,
                             public juce::Timer

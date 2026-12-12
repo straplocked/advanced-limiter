@@ -13,14 +13,14 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "ColourPalette.h"
-#include "Fonts.h"
+#include <pfs_core/pfs_core.h>
 
 class AdvancedLimiterLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     AdvancedLimiterLookAndFeel()
     {
-        setDefaultSansSerifTypeface (Fonts::getSpaceGroteskTypeface());
+        setDefaultSansSerifTypeface (pfs::Fonts::getSpaceGroteskTypeface());
 
         setColour (juce::ResizableWindow::backgroundColourId, ColourPalette::background());
         setColour (juce::Slider::rotarySliderFillColourId, ColourPalette::knobForeground());
@@ -44,7 +44,7 @@ public:
     // to fit, so narrow menus show "Normal" / "Optimized" instead of "Nor...".
     juce::Font getComboBoxFont (juce::ComboBox& box) override
     {
-        auto font = Fonts::getBody (11.0f);
+        auto font = pfs::Fonts::getBody (11.0f);
         const float available = (float) box.getWidth() - 18.0f;
         float widest = 0.0f;
         for (int i = 0; i < box.getNumItems(); ++i)
@@ -64,14 +64,14 @@ public:
     // Opened menus (combo lists, context menus) use the UI font too.
     juce::Font getPopupMenuFont() override
     {
-        return Fonts::getBody (12.0f);
+        return pfs::Fonts::getBody (12.0f);
     }
 
     // Value text boxes under knobs and sliders use the fixed-width value font.
     juce::Font getLabelFont (juce::Label& label) override
     {
         if (auto* slider = dynamic_cast<juce::Slider*> (label.getParentComponent()))
-            return Fonts::getMono (slider->getSliderStyle() == juce::Slider::LinearBar ? 12.0f : 10.0f);
+            return pfs::Fonts::getMono (slider->getSliderStyle() == juce::Slider::LinearBar ? 12.0f : 10.0f);
         return juce::LookAndFeel_V4::getLabelFont (label);
     }
 
@@ -320,7 +320,7 @@ public:
             }
         }
 
-        g.setFont (Fonts::getBody (bounds.getHeight() * 0.55f));
+        g.setFont (pfs::Fonts::getBody (bounds.getHeight() * 0.55f));
         g.drawText (text, bounds, juce::Justification::centred, false);
     }
 
