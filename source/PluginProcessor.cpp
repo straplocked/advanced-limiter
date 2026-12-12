@@ -105,8 +105,11 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Process MIDI learn CC mappings
     midiLearnManager.processMidi (midiMessages);
 
-    // Process limiter
-    limiterEngine.process (buffer);
+    // Process limiter on the main bus only. When the host enables the sidechain
+    // bus, `buffer` also carries its channels after the main ones, and the
+    // engine is prepared for the main channel count only.
+    auto mainBuffer = getBusBuffer (buffer, true, 0);
+    limiterEngine.process (mainBuffer);
 
     // Report latency
     setLatencySamples (limiterEngine.getLatencySamples());

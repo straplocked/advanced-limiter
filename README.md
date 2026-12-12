@@ -3,7 +3,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Build](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml/badge.svg)](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml)
 
-A professional brickwall lookahead limiter audio plugin built with [JUCE 7](https://juce.com/). Features 8 limiter styles, true peak detection, stereo channel linking, dithering with noise shaping, oversampling up to 32x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
+A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo channel linking, dithering with noise shaping, oversampling up to 32x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
 
 ![Advanced Limiter](docs/images/plugin-screenshot.png)
 
@@ -64,7 +64,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 7](http
 
 - CMake 3.25+
 - C++20 compiler (Clang 14+, GCC 12+, MSVC 2022+)
-- JUCE 7.0.12 (included as git submodule)
+- JUCE 8.0.18 (included as git submodule)
 
 ### macOS
 
@@ -89,7 +89,7 @@ cmake --build build --config Release
 ### Linux
 
 ```bash
-sudo apt-get install libasound2-dev libfreetype6-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libxcomposite-dev
+sudo apt-get install libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libxcomposite-dev
 cmake -B build
 cmake --build build
 ```
@@ -159,7 +159,7 @@ advanced-limiter/
 
 ## Tech Stack
 
-- **Framework**: JUCE 7.0.12
+- **Framework**: JUCE 8.0.18
 - **Language**: C++20
 - **Build**: CMake 3.25+
 - **DSP**: Cytomic TPT SVF filters, one-pole envelope followers, polyphase oversampling

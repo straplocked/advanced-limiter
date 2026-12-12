@@ -17,6 +17,10 @@ void TransientStage::prepare (double /*sampleRate*/, int maxLookaheadSamples)
 {
     delaySize = maxLookaheadSamples + 1;
     delayLine.resize ((size_t) delaySize, 0.0f);
+
+    // Re-preparing at a lower rate (e.g. oversampling switched down) shrinks the
+    // delay line; keep the current lookahead inside it so readDelayed() stays in bounds.
+    lookaheadSamples = std::min (lookaheadSamples, delaySize - 1);
     reset();
 }
 
