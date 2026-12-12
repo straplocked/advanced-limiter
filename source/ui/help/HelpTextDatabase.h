@@ -44,7 +44,7 @@ inline juce::String getHelpText (const juce::String& componentID)
         { "bottom.dither",       "Dither \xe2\x80\x94 adds low-level noise to reduce quantization distortion when reducing bit depth." },
         { "bottom.ditherBits",   "Dither Target Bits \xe2\x80\x94 the bit depth to dither down to (16, 18, 20, 22, or 24 bit)." },
         { "bottom.noiseShape",   "Noise Shaping \xe2\x80\x94 reshapes dither noise to be less audible. Off, Basic (first-order), Optimized (psychoacoustic), or Weighted (ear-weighted)." },
-        { "bottom.oversample",   "Oversampling \xe2\x80\x94 processes at higher sample rates for more accurate peak detection and reduced aliasing. Higher = more CPU (1x to 32x)." },
+        { "bottom.oversample",   "Oversampling \xe2\x80\x94 processes at higher sample rates for more accurate peak detection and reduced aliasing. Higher = more CPU (1x to 16x)." },
         { "bottom.meterScale",   "Meter Scale \xe2\x80\x94 sets the dB range shown on level meters and scrolling display: 16, 32, 48, K-12, K-14, or K-20." },
         // ==================== Controls (always visible) ====================
         { "controls.lookahead",     "Lookahead \xe2\x80\x94 how far ahead the limiter looks for peaks (0.05 to 5 ms). Longer lookahead = smoother limiting but more latency." },

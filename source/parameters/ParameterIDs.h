@@ -47,7 +47,7 @@ namespace ParamIDs
 
     inline juce::StringArray getOversamplingNames()
     {
-        return { "1x", "2x", "4x", "8x", "16x", "32x" };
+        return { "1x", "2x", "4x", "8x", "16x" }; // JUCE dsp::Oversampling tops out at 16x
     }
 
     inline juce::StringArray getDitherBitNames()
