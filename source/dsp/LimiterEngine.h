@@ -51,8 +51,8 @@ public:
 
 private:
     void processChunk (juce::AudioBuffer<float>& buffer);
-    void applyPendingOversampling();
-    int lookaheadSamplesBase() const;
+    void applyLatencySettings();
+    int desiredLookaheadSamplesBase() const;
 
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
@@ -86,5 +86,15 @@ private:
 
     LimiterParameters cachedParams;
     LevelMeterData meterData;
-    int pendingOversampleFactor = -1;
+
+    // Lookahead / oversampling change the latency. They are applied while the
+    // output is briefly faded out (5 ms out, 5 ms in) so the jump in delay
+    // never produces a click.
+    int appliedLookaheadBase = 1;
+    int appliedOversample = 0;
+    enum class Fade { none, out, in };
+    Fade fadeState = Fade::none;
+    float fadeGain = 1.0f;
+    float fadeStep = 0.004f;
+    int fadeHoldSamples = 0;
 };

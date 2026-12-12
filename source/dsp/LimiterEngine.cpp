@@ -36,7 +36,7 @@ LimiterEngine::LimiterEngine()
 {
 }
 
-int LimiterEngine::lookaheadSamplesBase() const
+int LimiterEngine::desiredLookaheadSamplesBase() const
 {
     const float ms = std::clamp (cachedParams.lookaheadMs, 0.0f, kMaxLookaheadMs);
     return std::max (1, (int) std::lround (ms * 0.001 * currentSampleRate));
@@ -50,8 +50,9 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannel
 
     // Chunks never exceed currentBlockSize (process() splits larger host blocks)
     oversampler.prepare (sampleRate, currentBlockSize, preparedChannels);
-    oversampler.setFactor (std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex));
-    pendingOversampleFactor = -1;
+    appliedOversample = std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex);
+    appliedLookaheadBase = desiredLookaheadSamplesBase();
+    oversampler.setFactor (appliedOversample);
 
     const int maxFactor = 1 << Oversampler::kMaxFactorIndex;
     const int maxLookaheadBase = (int) std::ceil (kMaxLookaheadMs * 0.001 * sampleRate) + 1;
@@ -79,6 +80,10 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannel
 
     gainSmoothCoeff = (float) std::exp (-1.0 / (0.02 * sampleRate));
     mixStep = (float) (1.0 / (0.01 * sampleRate));
+    fadeStep = (float) (1.0 / (0.005 * sampleRate));
+    fadeState = Fade::none;
+    fadeGain = 1.0f;
+    fadeHoldSamples = 0;
 
     prepared = true;
     reset();
@@ -113,15 +118,17 @@ void LimiterEngine::reset()
 
 void LimiterEngine::updateParameters (const LimiterParameters& params)
 {
-    const int os = std::clamp (params.oversample, 0, Oversampler::kMaxFactorIndex);
-    if (os != oversampler.getFactorIndex())
-        pendingOversampleFactor = os;
-
     cachedParams = params;
-    cachedParams.oversample = os;
+    cachedParams.oversample = std::clamp (params.oversample, 0, Oversampler::kMaxFactorIndex);
+
+    if (! prepared)
+    {
+        appliedLookaheadBase = desiredLookaheadSamplesBase();
+        appliedOversample = cachedParams.oversample;
+    }
 
     limiterCore.updateParameters (
-        lookaheadSamplesBase() * oversampler.getFactor(),
+        appliedLookaheadBase * oversampler.getFactor(),
         params.attackMs,
         params.releaseMs,
         params.transientLink,
@@ -138,20 +145,28 @@ void LimiterEngine::updateParameters (const LimiterParameters& params)
     dithering.setNoiseShaping (params.noiseShape);
 }
 
-void LimiterEngine::applyPendingOversampling()
+void LimiterEngine::applyLatencySettings()
 {
-    if (pendingOversampleFactor < 0)
-        return;
+    appliedLookaheadBase = desiredLookaheadSamplesBase();
 
-    oversampler.setFactor (pendingOversampleFactor);
-    limiterCore.setSampleRate (oversampler.getUpsampledRate());
-    pendingOversampleFactor = -1;
-    updateParameters (cachedParams);   // re-derive rate-dependent coefficients
+    const bool rateChanged = appliedOversample != cachedParams.oversample;
+    if (rateChanged)
+    {
+        appliedOversample = cachedParams.oversample;
+        oversampler.setFactor (appliedOversample);
+        limiterCore.setSampleRate (oversampler.getUpsampledRate());   // clears the delay lines
+    }
+
+    updateParameters (cachedParams);   // re-derive delay and rate-dependent coefficients
+
+    // After a rate switch the pipeline restarts empty: stay muted until real
+    // audio reaches the output, then fade in.
+    fadeHoldSamples = rateChanged ? getLatencySamples() : 0;
 }
 
 int LimiterEngine::getLatencySamples() const
 {
-    return lookaheadSamplesBase() + oversampler.getLatencySamples() + truePeakLimiter.getLatencySamples();
+    return appliedLookaheadBase + oversampler.getLatencySamples() + truePeakLimiter.getLatencySamples();
 }
 
 void LimiterEngine::process (juce::AudioBuffer<float>& buffer)
@@ -180,7 +195,9 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
 {
     juce::ScopedNoDenormals noDenormals;
 
-    applyPendingOversampling();
+    if (fadeState == Fade::none
+        && (desiredLookaheadSamplesBase() != appliedLookaheadBase || cachedParams.oversample != appliedOversample))
+        fadeState = Fade::out;
 
     const int numChannels = std::min (buffer.getNumChannels(), 2);
     const int numSamples = buffer.getNumSamples();
@@ -316,6 +333,33 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
                 y += bypassMix * (dryPre[(size_t) ch][r] - y);
 
             data[ch][i] = y;
+        }
+    }
+
+    // Latency-change fade (see header)
+    if (fadeState != Fade::none)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            if (fadeState == Fade::out)
+                fadeGain = std::max (0.0f, fadeGain - fadeStep);
+            else if (fadeHoldSamples > 0)
+                --fadeHoldSamples;
+            else
+                fadeGain = std::min (1.0f, fadeGain + fadeStep);
+
+            for (int ch = 0; ch < numChannels; ++ch)
+                data[ch][i] *= fadeGain;
+        }
+
+        if (fadeState == Fade::out && fadeGain <= 0.0f)
+        {
+            applyLatencySettings();
+            fadeState = Fade::in;
+        }
+        else if (fadeState == Fade::in && fadeGain >= 1.0f)
+        {
+            fadeState = Fade::none;
         }
     }
 

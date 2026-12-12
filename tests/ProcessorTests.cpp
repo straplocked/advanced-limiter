@@ -175,6 +175,8 @@ public:
             { ParamIDs::kBypass,        1.0f,  0.0f },
             { ParamIDs::kDelta,         0.0f,  1.0f },
             { ParamIDs::kAudition,      0.0f,  1.0f },
+            { ParamIDs::kLookahead,     2.0f,  4.0f },   // latency change: faded
+            { ParamIDs::kOversample,    0.0f,  2.0f },   // latency change: faded
         };
         for (auto c : changes)
         {

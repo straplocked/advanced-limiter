@@ -87,6 +87,19 @@ public:
             }
         }
 
+        beginTest ("Latency follows Lookahead / Oversampling changes while playing");
+        {
+            Harness h (48000.0, 512);
+            h.prepare();
+            h.run (makeClick (4096, 1000, 0.25f));
+            h.set (ParamIDs::kLookahead, 4.0f);
+            h.set (ParamIDs::kOversample, 3.0f);
+            h.run (makeClick (4096, 1000, 0.25f)); // change is applied during a short fade
+            auto out = h.run (makeClick (n, pos, 0.25f));
+            expectEquals (argMaxAbs (out.getReadPointer (0), n) - pos, h.proc->getLatencySamples());
+            expectGreaterThan (h.proc->getLatencySamples(), 192);
+        }
+
         beginTest ("Bypass keeps the reported delay (no time jump when toggling)");
         {
             Harness h (48000.0, 512);
