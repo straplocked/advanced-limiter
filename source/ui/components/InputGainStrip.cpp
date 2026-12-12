@@ -12,6 +12,7 @@
 #include <cmath>
 #include "InputGainStrip.h"
 #include "../../parameters/ParameterIDs.h"
+#include "ui/LookAndFeel/ValueText.h"
 
 InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -51,9 +52,9 @@ void InputGainStrip::updateValueLabel()
         val = 0.0f;
     juce::String text;
     if (val > 0.0f)
-        text = "+" + juce::String (val, 1);
+        text = "+" + ValueText::fixed (val, 1);
     else
-        text = juce::String (val, 1);
+        text = ValueText::fixed (val, 1);
     gainValue.setText (text, juce::dontSendNotification);
 }
 

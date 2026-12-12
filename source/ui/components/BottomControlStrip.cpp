@@ -11,6 +11,7 @@
 
 #include "BottomControlStrip.h"
 #include "../../parameters/ParameterIDs.h"
+#include "ui/LookAndFeel/ValueText.h"
 
 BottomControlStrip::BottomControlStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -161,9 +162,9 @@ void BottomControlStrip::setupCombo (juce::ComboBox& combo, juce::Label& label,
 
 void BottomControlStrip::updateValueLabels()
 {
-    outputLevelValue.setText (juce::String (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
-    lookaheadValue.setText (juce::String (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
-    attackValue.setText (juce::String (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    outputLevelValue.setText (ValueText::fixed (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
+    lookaheadValue.setText (ValueText::fixed (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    attackValue.setText (ValueText::fixed (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
     releaseValue.setText (juce::String (releaseKnob.getValue(), 0) + " ms", juce::dontSendNotification);
     transientLinkValue.setText (juce::String ((int) transientLinkKnob.getValue()) + "%", juce::dontSendNotification);
     releaseLinkValue.setText (juce::String ((int) releaseLinkKnob.getValue()) + "%", juce::dontSendNotification);
