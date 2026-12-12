@@ -16,7 +16,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 
 # Linux: install system deps first
-sudo apt-get install libasound2-dev libfreetype6-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libxcomposite-dev
+sudo apt-get install libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-dev libxrandr-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libxcomposite-dev
 
 # Windows (Visual Studio)
 cmake -B build -G "Visual Studio 17 2022"
@@ -126,7 +126,7 @@ void process( juce::AudioBuffer<float>& buffer );
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/build.yml`): builds on macOS-14 and macOS-15, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. No automated tests yet.
+GitHub Actions (`.github/workflows/build.yml`): builds on macOS-15, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. No automated tests yet.
 
 ## Dependencies
 
