@@ -21,7 +21,7 @@ void Dithering::prepare (double /*sampleRate*/)
 
 void Dithering::reset()
 {
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < ChannelConfig::kMaxChannels; ++ch)
     {
         errorHistory[(size_t) ch].fill (0.0f);
         errorPos[ch] = 0;
@@ -56,26 +56,20 @@ void Dithering::updateCoefficients()
             numCoeffs = 1;
             break;
 
-        case 2: // Optimized (5th order)
+        case 2: // Optimized: Wannamaker 3-tap E-weighted (44.1 kHz design)
             shapeCoeffs[0] =  1.623f;
             shapeCoeffs[1] = -0.982f;
             shapeCoeffs[2] =  0.109f;
-            shapeCoeffs[3] =  0.024f;
-            shapeCoeffs[4] = -0.010f;
-            numCoeffs = 5;
+            numCoeffs = 3;
             break;
 
-        case 3: // Weighted (9th order, psychoacoustically optimized)
+        case 3: // Weighted: Wannamaker 5-tap E-weighted (44.1 kHz design)
             shapeCoeffs[0] =  2.033f;
             shapeCoeffs[1] = -2.165f;
             shapeCoeffs[2] =  1.959f;
             shapeCoeffs[3] = -1.590f;
             shapeCoeffs[4] =  0.6149f;
-            shapeCoeffs[5] = -0.2512f;
-            shapeCoeffs[6] =  0.4908f;
-            shapeCoeffs[7] = -0.3140f;
-            shapeCoeffs[8] =  0.1463f;
-            numCoeffs = 9;
+            numCoeffs = 5;
             break;
 
         default:
@@ -97,30 +91,36 @@ float Dithering::processSample (float input, int channel)
     if (! enabled)
         return input;
 
-    int ch = std::clamp (channel, 0, 1);
+    const int ch = std::clamp (channel, 0, ChannelConfig::kMaxChannels - 1);
+    auto& hist = errorHistory[(size_t) ch];
 
-    // Generate TPDF noise scaled by quantization step
-    float noise = generateTPDF();
-
-    // Compute shaped error from error feedback history
+    // Error feedback: v = x - sum(h_k * e[n-k]); y = Q(v + d); e = y - v.
+    // The dither is inside the loop, so the *total* requantisation noise
+    // (TPDF dither + quantisation error) gets the shape NTF(z) = 1 - H(z).
     float shapedError = 0.0f;
     for (int i = 0; i < numCoeffs; ++i)
     {
-        // Read from circular error history buffer
-        int idx = (errorPos[ch] - 1 - i + kMaxOrder * 2) % kMaxOrder;
-        shapedError += errorHistory[(size_t) ch][(size_t) idx] * shapeCoeffs[(size_t) i];
+        const int idx = (errorPos[ch] - 1 - i + kMaxOrder * 2) % kMaxOrder;
+        shapedError += hist[(size_t) idx] * shapeCoeffs[(size_t) i];
     }
 
-    // Apply dither: add noise, subtract shaped error
-    float dithered = input + noise * quantStep - shapedError;
+    const float v = input - shapedError;
+    const float dithered = v + generateTPDF() * quantStep;
 
-    // Quantize
+    // Quantise, never beyond the (grid-aligned) output limit
     float quantized = std::round (dithered / quantStep) * quantStep;
+    quantized = std::clamp (quantized, -limit, limit);
 
-    // Compute and store quantization error
-    float error = quantized - dithered;
-    errorHistory[(size_t) ch][(size_t) errorPos[ch]] = error;
+    // Keep the loop stable if the limit clipped the quantiser
+    const float error = std::clamp (quantized - v, -4.0f * quantStep, 4.0f * quantStep);
+    hist[(size_t) errorPos[ch]] = error;
     errorPos[ch] = (errorPos[ch] + 1) % kMaxOrder;
 
     return quantized;
+}
+
+void Dithering::setOutputLimit (float linear)
+{
+    // Largest value on the quantisation grid that does not exceed the limit
+    limit = std::floor (linear / quantStep) * quantStep;
 }

@@ -35,7 +35,7 @@ void TruePeakMeter::reset()
 
 void TruePeakMeter::processSample (float sample, int channel)
 {
-    if (channel < 0 || channel >= 2)
+    if (channel < 0 || channel >= kMaxChannels)
         return;
 
     float truePeakLinear = detectors[(size_t) channel].processSample (sample);
@@ -56,7 +56,7 @@ void TruePeakMeter::processSample (float sample, int channel)
 
 void TruePeakMeter::processBlock (const float* const* channelData, int numChannels, int numSamples)
 {
-    int ch = std::min (numChannels, 2);
+    int ch = std::min (numChannels, kMaxChannels);
 
     for (int c = 0; c < ch; ++c)
     {
@@ -67,10 +67,18 @@ void TruePeakMeter::processBlock (const float* const* channelData, int numChanne
 
 float TruePeakMeter::getTruePeakDB (int channel) const
 {
-    if (channel < 0 || channel >= 2)
+    if (channel < 0 || channel >= kMaxChannels)
         return -100.0f;
 
     return peakHold[(size_t) channel].load (std::memory_order_relaxed);
+}
+
+float TruePeakMeter::getMaxTruePeakDB() const
+{
+    float m = -100.0f;
+    for (auto& p : peakHold)
+        m = std::max (m, p.load (std::memory_order_relaxed));
+    return m;
 }
 
 void TruePeakMeter::resetPeakHold()

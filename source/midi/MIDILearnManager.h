@@ -10,29 +10,37 @@
 #include <map>
 #include <atomic>
 
-class MIDILearnManager
+class MIDILearnManager : private juce::AsyncUpdater
 {
 public:
-    MIDILearnManager (juce::AudioProcessorValueTreeState& apvts)
-        : apvts (apvts)
+    MIDILearnManager (juce::AudioProcessorValueTreeState& state)
+        : apvts (state)
     {
     }
+
+    ~MIDILearnManager() override { cancelPendingUpdate(); }
 
     bool isLearning() const { return learning.load(); }
 
     void startLearning (const juce::String& parameterID)
     {
+        juce::ScopedLock sl (mappingLock);
         learningParamID = parameterID;
         learning.store (true);
     }
 
     void stopLearning()
     {
+        juce::ScopedLock sl (mappingLock);
         learning.store (false);
         learningParamID.clear();
     }
 
-    juce::String getLearningParamID() const { return learningParamID; }
+    juce::String getLearningParamID() const
+    {
+        juce::ScopedLock sl (mappingLock);
+        return learningParamID;
+    }
 
     void assignCC (int ccNumber, const juce::String& parameterID)
     {
@@ -67,41 +75,40 @@ public:
         return ccToParam;
     }
 
+    /** Audio thread. Never blocks or allocates: the CC -> parameter map is only
+        read under a try-lock (a CC arriving while the UI edits the map is
+        skipped), and a learned CC is handed to the message thread. */
     void processMidi (juce::MidiBuffer& midiMessages)
     {
         for (const auto metadata : midiMessages)
         {
             auto msg = metadata.getMessage();
 
-            if (msg.isController())
+            if (! msg.isController())
+                continue;
+
+            const int cc = msg.getControllerNumber();
+            const int value = msg.getControllerValue();
+
+            if (learning.load())
             {
-                int cc = msg.getControllerNumber();
-                int value = msg.getControllerValue();
-
-                if (learning.load())
-                {
-                    juce::ScopedLock sl (mappingLock);
-                    ccToParam[cc] = learningParamID;
-                    learning.store (false);
-                }
-
-                juce::String paramID;
-                {
-                    juce::ScopedLock sl (mappingLock);
-                    auto it = ccToParam.find (cc);
-                    if (it != ccToParam.end())
-                        paramID = it->second;
-                }
-
-                if (paramID.isNotEmpty())
-                {
-                    if (auto* param = apvts.getParameter (paramID))
-                    {
-                        float normalized = (float) value / 127.0f;
-                        param->setValueNotifyingHost (normalized);
-                    }
-                }
+                pendingLearnCC.store (cc);
+                triggerAsyncUpdate();
+                continue;
             }
+
+            juce::RangedAudioParameter* param = nullptr;
+            {
+                const juce::ScopedTryLock sl (mappingLock);
+                if (! sl.isLocked())
+                    continue;
+                auto it = ccToParam.find (cc);
+                if (it != ccToParam.end())
+                    param = apvts.getParameter (it->second);
+            }
+
+            if (param != nullptr)
+                param->setValueNotifyingHost ((float) value / 127.0f);
         }
     }
 
@@ -145,6 +152,20 @@ public:
     }
 
 private:
+    void handleAsyncUpdate() override
+    {
+        const int cc = pendingLearnCC.exchange (-1);
+        if (cc < 0)
+            return;
+
+        juce::ScopedLock sl (mappingLock);
+        if (learning.load() && learningParamID.isNotEmpty())
+            ccToParam[cc] = learningParamID;
+        learning.store (false);
+    }
+
+    std::atomic<int> pendingLearnCC { -1 };
+
     juce::AudioProcessorValueTreeState& apvts;
 
     mutable juce::CriticalSection mappingLock;

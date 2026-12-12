@@ -13,14 +13,15 @@
 #include <cmath>
 #include <algorithm>
 
-void LevelMeterData::prepare (double sampleRate)
+void LevelMeterData::prepare (double sampleRate, const juce::AudioChannelSet& layout)
 {
+    surroundTruePeak = layout.size() > 2;
     currentSampleRate = sampleRate;
 
     meterBuffer.resize (1);
 
-    loudnessMeter.prepare (sampleRate, 2);
-    lraMeter.prepare (sampleRate);
+    loudnessMeter.prepare (sampleRate);
+    loudnessMeter.setChannelWeights (ChannelConfig::loudnessWeights (layout));
     truePeakMeter.prepare (sampleRate);
 
     reset();
@@ -34,36 +35,63 @@ void LevelMeterData::reset()
     accumulatedClipCount = 0;
 
     loudnessMeter.reset();
-    lraMeter.reset();
     truePeakMeter.reset();
+    loudnessResetRequested.store (false);
+    statisticsResetRequested.store (false);
+}
+
+void LevelMeterData::handlePendingResets()
+{
+    if (loudnessResetRequested.exchange (false))
+    {
+        loudnessMeter.reset();
+        truePeakMeter.resetPeakHold();
+    }
+
+    if (statisticsResetRequested.exchange (false))
+    {
+        accumulatedPeakGR = 0.0f;
+        accumulatedAvgGR = 0.0f;
+        accumulatedClipCount = 0;
+    }
 }
 
 void LevelMeterData::pushInputLevel (const juce::AudioBuffer<float>& buffer)
 {
+    handlePendingResets();
+
     int numSamples = buffer.getNumSamples();
 
-    if (buffer.getNumChannels() >= 1)
-        currentFrame.inputL = computePeakDB (buffer.getReadPointer (0), numSamples);
+    peaksOf (buffer, currentFrame.inputL, currentFrame.inputR);
+}
 
-    if (buffer.getNumChannels() >= 2)
-        currentFrame.inputR = computePeakDB (buffer.getReadPointer (1), numSamples);
-    else
-        currentFrame.inputR = currentFrame.inputL;
+void LevelMeterData::peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const
+{
+    // Mono / stereo: per channel. Surround: the loudest channel on both bars.
+    const int numChannels = buffer.getNumChannels();
+    const int numSamples = buffer.getNumSamples();
+    if (numChannels <= 0)
+        return;
+    if (numChannels <= 2)
+    {
+        left = computePeakDB (buffer.getReadPointer (0), numSamples);
+        right = numChannels > 1 ? computePeakDB (buffer.getReadPointer (1), numSamples) : left;
+        return;
+    }
+    float loudest = Constants::kMeterMinDB;
+    for (int ch = 0; ch < numChannels; ++ch)
+        loudest = std::max (loudest, computePeakDB (buffer.getReadPointer (ch), numSamples));
+    left = right = loudest;
 }
 
 void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
 {
+    handlePendingResets();
+
     int numSamples = buffer.getNumSamples();
     int numChannels = buffer.getNumChannels();
 
-    // Compute output peak dB per channel
-    if (numChannels >= 1)
-        currentFrame.outputL = computePeakDB (buffer.getReadPointer (0), numSamples);
-
-    if (numChannels >= 2)
-        currentFrame.outputR = computePeakDB (buffer.getReadPointer (1), numSamples);
-    else
-        currentFrame.outputR = currentFrame.outputL;
+    peaksOf (buffer, currentFrame.outputL, currentFrame.outputR);
 
     // Feed loudness meter with output audio
     const float* const* channelData = buffer.getArrayOfReadPointers();
@@ -74,9 +102,7 @@ void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
     currentFrame.shortTermLUFS = (float) loudnessMeter.getShortTermLUFS();
     currentFrame.integratedLUFS = (float) loudnessMeter.getIntegratedLUFS();
 
-    // Push short-term LUFS to LRA meter
-    lraMeter.pushShortTermLUFS (loudnessMeter.getShortTermLUFS());
-    currentFrame.lra = lraMeter.getLRA();
+    currentFrame.lra = loudnessMeter.getLRA();
 
     // Publish the completed frame
     publishFrame();
@@ -104,14 +130,21 @@ void LevelMeterData::pushTruePeakSample (float sample, int channel)
 {
     truePeakMeter.processSample (sample, channel);
 
-    currentFrame.truePeakL = truePeakMeter.getTruePeakDB (0);
-    currentFrame.truePeakR = truePeakMeter.getTruePeakDB (1);
+    if (channel <= 1)
+    {
+        currentFrame.truePeakL = truePeakMeter.getTruePeakDB (0);
+        currentFrame.truePeakR = truePeakMeter.getTruePeakDB (1);
+    }
+    if (surroundTruePeak)
+    {
+        // Surround: the highest true peak of all channels on both bars
+        currentFrame.truePeakL = currentFrame.truePeakR = truePeakMeter.getMaxTruePeakDB();
+    }
 }
 
 void LevelMeterData::resetLoudness()
 {
-    loudnessMeter.reset();
-    lraMeter.reset();
+    loudnessResetRequested.store (true);
 }
 
 void LevelMeterData::pushClipSample (float sample, float ceilingLinear)
@@ -124,9 +157,7 @@ void LevelMeterData::pushClipSample (float sample, float ceilingLinear)
 
 void LevelMeterData::resetStatistics()
 {
-    accumulatedPeakGR = 0.0f;
-    accumulatedAvgGR = 0.0f;
-    accumulatedClipCount = 0;
+    statisticsResetRequested.store (true);
 }
 
 void LevelMeterData::publishFrame()

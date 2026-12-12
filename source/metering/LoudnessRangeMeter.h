@@ -11,108 +11,101 @@
 
 #pragma once
 
-#include <vector>
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <numeric>
 
 /**
  * @file LoudnessRangeMeter.h
- * @brief EBU R128 Loudness Range (LRA) meter.
+ * @brief EBU Tech 3342 Loudness Range (LRA).
  *
- * Computes LRA from accumulated short-term loudness measurements using
- * absolute gating (-70 LUFS), relative gating (-20 dB below average),
- * and the difference between the 10th and 95th percentiles of the
- * gated distribution.
+ * Fed with one short-term (3 s) loudness value every 100 ms by LoudnessMeter.
+ * Values are kept in a 0.01 LU histogram, so memory and CPU are constant for any
+ * programme length and nothing is allocated on the audio thread:
+ *   absolute gate -70 LUFS, relative gate -20 LU below the power average of the
+ *   absolute-gated values, LRA = 95th - 10th percentile.
  */
 class LoudnessRangeMeter
 {
 public:
-    void prepare (double sampleRate)
-    {
-        sr = sampleRate;
-        blockSize = (int) (0.4 * sr);  // 400ms blocks
-        hopSize = (int) (0.1 * sr);    // 100ms hop (75% overlap)
-        hopCounter = 0;
-        shortTermBlocks.clear();
-    }
+    static constexpr double kMinLufs = -70.0;
+    static constexpr double kMaxLufs = 10.0;
+    static constexpr double kBinWidth = 0.01;
+    static constexpr int kNumBins = (int) ((kMaxLufs - kMinLufs) / kBinWidth);
 
     void reset()
     {
-        shortTermBlocks.clear();
-        hopCounter = 0;
+        counts.fill (0);
+        totalCount = 0;
+        totalPower = 0.0;
         lra = 0.0f;
     }
 
-    // Call this with each short-term loudness value from LoudnessMeter
-    // (called at block rate, typically every buffer)
-    void pushShortTermLUFS (double stLUFS)
+    void addShortTerm (double lufs)
     {
-        hopCounter++;
-        // Collect a short-term measurement every ~1 second
-        // Short-term LUFS from the loudness meter is already 3s integrated
-        if (hopCounter >= (int) (sr / 4096.0)) // approximate block interval
-        {
-            hopCounter = 0;
-            if (stLUFS > -100.0)
-                shortTermBlocks.push_back (stLUFS);
-            computeLRA();
-        }
+        if (! (lufs > kMinLufs))
+            return;
+        counts[(size_t) binOf (lufs)]++;
+        totalCount++;
+        totalPower += std::pow (10.0, (lufs + 0.691) / 10.0);
+        update();
     }
 
     float getLRA() const { return lra; }
 
-private:
-    void computeLRA()
+    static int binOf (double lufs)
     {
-        if (shortTermBlocks.size() < 2)
-        {
-            lra = 0.0f;
-            return;
-        }
-
-        // Step 1: Absolute gate at -70 LUFS
-        std::vector<double> ungated;
-        for (double v : shortTermBlocks)
-            if (v > -70.0)
-                ungated.push_back (v);
-
-        if (ungated.size() < 2)
-        {
-            lra = 0.0f;
-            return;
-        }
-
-        // Step 2: Relative gate at -20 dB below average
-        double sum = std::accumulate (ungated.begin(), ungated.end(), 0.0);
-        double avg = sum / (double) ungated.size();
-        double relThresh = avg - 20.0;
-
-        std::vector<double> gated;
-        for (double v : ungated)
-            if (v > relThresh)
-                gated.push_back (v);
-
-        if (gated.size() < 2)
-        {
-            lra = 0.0f;
-            return;
-        }
-
-        // Step 3: Sort and compute 10th and 95th percentiles
-        std::sort (gated.begin(), gated.end());
-        int n = (int) gated.size();
-        double low = gated[(int) (0.10 * (n - 1))];
-        double high = gated[(int) (0.95 * (n - 1))];
-
-        lra = (float) (high - low);
-        lra = std::max (0.0f, lra);
+        return std::clamp ((int) std::floor ((lufs - kMinLufs) / kBinWidth), 0, kNumBins - 1);
     }
 
-    double sr = 48000.0;
-    int blockSize = 19200;
-    int hopSize = 4800;
-    int hopCounter = 0;
-    std::vector<double> shortTermBlocks;
+private:
+    void update()
+    {
+        if (totalCount < 2)
+        {
+            lra = 0.0f;
+            return;
+        }
+
+        const double relGate = -0.691 + 10.0 * std::log10 (totalPower / (double) totalCount) - 20.0;
+        const int firstBin = binOf (relGate) + 1;   // values strictly above the gate
+
+        long long n = 0;
+        for (int b = firstBin; b < kNumBins; ++b)
+            n += counts[(size_t) b];
+        if (n < 2)
+        {
+            lra = 0.0f;
+            return;
+        }
+
+        const long long lowRank = (long long) std::floor (0.10 * (double) (n - 1));
+        const long long highRank = (long long) std::floor (0.95 * (double) (n - 1));
+        double low = 0.0, high = 0.0;
+        long long seen = 0;
+        bool haveLow = false;
+        for (int b = firstBin; b < kNumBins; ++b)
+        {
+            const long long c = counts[(size_t) b];
+            if (c == 0)
+                continue;
+            if (! haveLow && seen + c > lowRank)
+            {
+                low = kMinLufs + (b + 0.5) * kBinWidth;
+                haveLow = true;
+            }
+            if (seen + c > highRank)
+            {
+                high = kMinLufs + (b + 0.5) * kBinWidth;
+                break;
+            }
+            seen += c;
+        }
+        lra = (float) std::max (0.0, high - low);
+    }
+
+    std::array<int, kNumBins> counts {};
+    long long totalCount = 0;
+    double totalPower = 0.0;
     float lra = 0.0f;
 };

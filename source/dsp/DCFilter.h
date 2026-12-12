@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "ChannelConfig.h"
+
 #include "SVFFilter.h"
 #include "FilterTypes.h"
 #include <algorithm>
@@ -38,10 +40,10 @@ public:
 
     void process (float** channelData, int numChannels, int numSamples)
     {
-        for (int ch = 0; ch < std::min (numChannels, 2); ++ch)
+        for (int ch = 0; ch < std::min (numChannels, ChannelConfig::kMaxChannels); ++ch)
             filters[ch].process (channelData[ch], numSamples);
     }
 
 private:
-    SVFFilter filters[2];
+    SVFFilter filters[ChannelConfig::kMaxChannels];
 };

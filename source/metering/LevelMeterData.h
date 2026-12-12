@@ -52,7 +52,9 @@ class LevelMeterData
 public:
     LevelMeterData() = default;
 
-    void prepare (double sampleRate);
+    /** layout: sets the BS.1770 loudness channel weights, and surround
+        metering (loudest channel on both bars) for more than two channels. */
+    void prepare (double sampleRate, const juce::AudioChannelSet& layout = juce::AudioChannelSet::stereo());
     void reset();
 
     void pushInputLevel (const juce::AudioBuffer<float>& buffer);
@@ -60,7 +62,9 @@ public:
     void pushGainReduction (float grL, float grR);
     void pushTruePeakSample (float sample, int channel);
     void pushClipSample (float sample, float ceilingLinear);
+    /** Thread-safe (callable from the UI): the reset happens on the next audio block. */
     void resetLoudness();
+    /** Thread-safe (callable from the UI): the reset happens on the next audio block. */
     void resetStatistics();
 
     TripleBuffer<LimiterMeterFrame>& getBuffer() { return meterBuffer; }
@@ -81,13 +85,19 @@ private:
     LimiterMeterFrame latestFrame;
     void publishFrame();
     float computePeakDB (const float* data, int numSamples) const;
+    void peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const;
+    bool surroundTruePeak = false;
 
     TripleBuffer<LimiterMeterFrame> meterBuffer;
     LimiterMeterFrame currentFrame;
 
     LoudnessMeter loudnessMeter;
-    LoudnessRangeMeter lraMeter;
     TruePeakMeter truePeakMeter;
+
+    // Resets requested from the UI thread are performed on the audio thread
+    std::atomic<bool> loudnessResetRequested { false };
+    std::atomic<bool> statisticsResetRequested { false };
+    void handlePendingResets();
 
     double currentSampleRate = 44100.0;
 

@@ -12,7 +12,9 @@
 #pragma once
 
 #include <juce_gui_basics/juce_gui_basics.h>
+#include <juce_audio_processors/juce_audio_processors.h>
 #include "../../metering/LevelMeterData.h"
+#include "../../metering/LoudnessTargets.h"
 #include "../LookAndFeel/ColourPalette.h"
 #include "../LookAndFeel/Fonts.h"
 
@@ -27,7 +29,14 @@ public:
     void resized() override;
     void timerCallback() override;
 
-    void setLoudnessTarget (int target);   // 0=Off, 1=-23, 2=-16, 3=-14
+    void mouseUp (const juce::MouseEvent& e) override;
+    void mouseMove (const juce::MouseEvent& e) override;
+
+    /** Reads the Loudness Target and Output Level parameters on the UI timer,
+        and lets a click on the target readout choose a target preset. */
+    void attachToParameters (juce::AudioProcessorValueTreeState& apvts);
+
+    void setLoudnessTarget (int target);   // index into LoudnessTargets::kPresets
     void setLoudnessValues (float m, float s, float i, float range);
 
     std::function<void()> onResetClicked;
@@ -44,6 +53,15 @@ private:
     float avgGR = 0.0f;
     int clipCount = 0;
     int loudnessTarget = 0;
+    float truePeakMax = -100.0f;
+    float ceilingDb = 0.0f;
+
+    juce::RangedAudioParameter* targetParam = nullptr;
+    std::atomic<float>* rawTarget = nullptr;
+    std::atomic<float>* rawCeiling = nullptr;
+    juce::Rectangle<float> targetArea;     // clickable target readout (set in paint)
+
+    void showTargetMenu();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LoudnessPanel)
 };

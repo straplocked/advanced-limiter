@@ -40,7 +40,13 @@ Main scrolling waveform display showing real-time input level (green), output le
 5-bar vertical meter on the right side: Input L/R, Output L/R, and Gain Reduction. Gradient fill (green to yellow to red), peak hold indicators, true peak markers (red triangles), smoothed values with attack/decay, and a GR value readout at the bottom.
 
 ### LoudnessPanel
-Semi-transparent overlay at the bottom of the display showing Momentary (M), Short-term (S), Integrated (I) LUFS, and LRA. Includes a loudness target indicator with color-coded dot (green = on target, red = over, blue = under) and a reset button.
+Semi-transparent overlay at the bottom of the display showing Momentary (M), Short-term (S), Integrated (I) LUFS, LRA, GR statistics, the clip count and the maximum true peak (TP, BS.1770-4, since the last reset; red when above the ceiling). Then the loudness target section:
+
+- **Target label** (click it to choose: Off, EBU R128 -23, Apple Music -16, Spotify/YouTube -14, ATSC A/85 -24). It turns yellow, with a `!`, when the output ceiling is above the chosen spec's true-peak maximum.
+- **Target bar** (target -12 LU to +6 LU): short-term loudness fill, integrated loudness tick (orange), white target marker. Colour: green within 1 LU of the target, red above, blue below.
+- **Gain to target**: the Input Gain change that would bring the integrated loudness to the target. Exact while the limiter is not limiting; shown as `>=` while it is (part of any gain change is absorbed by the gain reduction).
+
+A reset button clears the loudness, true-peak and GR statistics.
 
 ### BottomControlStrip
 Two-row control panel:

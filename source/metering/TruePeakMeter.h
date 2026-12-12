@@ -12,6 +12,7 @@
 #pragma once
 
 #include "../dsp/TruePeakDetector.h"
+#include "../dsp/ChannelConfig.h"
 #include <array>
 #include <atomic>
 
@@ -34,10 +35,12 @@ public:
     void processBlock (const float* const* channelData, int numChannels, int numSamples);
 
     float getTruePeakDB (int channel) const;
+    float getMaxTruePeakDB() const;
     void resetPeakHold();
 
 private:
-    std::array<TruePeakDetector, 2> detectors;
-    std::array<std::atomic<float>, 2> currentTruePeak { { { -100.0f }, { -100.0f } } };
-    std::array<std::atomic<float>, 2> peakHold { { { -100.0f }, { -100.0f } } };
+    static constexpr int kMaxChannels = ChannelConfig::kMaxChannels;
+    std::array<TruePeakDetector, kMaxChannels> detectors;
+    std::array<std::atomic<float>, kMaxChannels> currentTruePeak {};
+    std::array<std::atomic<float>, kMaxChannels> peakHold {};
 };

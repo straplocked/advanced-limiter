@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "ChannelConfig.h"
+
 #include <array>
 #include <random>
 
@@ -24,7 +26,10 @@ public:
 
     void setEnabled (bool on) { enabled = on; }
     void setBitDepth (int bitsIndex);    // 0=16, 1=18, 2=20, 3=22, 4=24
-    void setNoiseShaping (int mode);     // 0=Off, 1=Basic, 2=Optimized, 3=Weighted
+    void setNoiseShaping (int mode);     // 0=Off, 1=Basic (1st order), 2=Optimized (E-weighted 3), 3=Weighted (E-weighted 5)
+
+    /** Output values are kept within +-limit (rounded down to the grid). */
+    void setOutputLimit (float linear);
 
     float processSample (float input, int channel);
 
@@ -33,14 +38,15 @@ private:
     float quantStep = 1.0f / 32768.0f; // 16-bit default
     int shapingMode = 0;
     int targetBits = 16;
+    float limit = 1.0f;
 
     std::mt19937 rng;
     std::uniform_real_distribution<float> dist { -1.0f, 1.0f };
 
     // Error feedback history per channel (max 9th order)
     static constexpr int kMaxOrder = 9;
-    std::array<std::array<float, kMaxOrder>, 2> errorHistory;
-    int errorPos[2] = { 0, 0 };
+    std::array<std::array<float, kMaxOrder>, ChannelConfig::kMaxChannels> errorHistory;
+    int errorPos[ChannelConfig::kMaxChannels] = {};
 
     // Noise shaping coefficients
     static constexpr int kMaxCoeffs = 9;

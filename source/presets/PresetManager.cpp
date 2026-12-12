@@ -109,8 +109,22 @@ void PresetManager::applyUserPresetFromFile (const juce::File& file)
     auto xml = juce::XmlDocument::parse (file);
     if (xml == nullptr) return;
     auto newState = juce::ValueTree::fromXml (*xml);
-    if (newState.isValid())
-        apvts.replaceState (newState);
+    if (! newState.isValid() || ! newState.hasType (apvts.state.getType()))
+        return;
+
+    // A preset describes the sound, not the monitoring state: loading one must
+    // never bypass the plugin or switch on delta/audition listening.
+    const char* monitoringIDs[] = { ParamIDs::kBypass, ParamIDs::kDelta, ParamIDs::kAudition };
+    float keep[3] {};
+    for (int i = 0; i < 3; ++i)
+        if (auto* p = apvts.getParameter (monitoringIDs[i]))
+            keep[i] = p->getValue();
+
+    apvts.replaceState (newState);
+
+    for (int i = 0; i < 3; ++i)
+        if (auto* p = apvts.getParameter (monitoringIDs[i]))
+            p->setValueNotifyingHost (keep[i]);
 }
 
 void PresetManager::resetToDefaults()
@@ -118,7 +132,12 @@ void PresetManager::resetToDefaults()
     auto setParam = [this] (const char* id, float value)
     {
         if (auto* p = apvts.getParameter (id))
+        {
+            // Gesture so hosts in automation-write/touch mode record the change
+            p->beginChangeGesture();
             p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
     };
 
     setParam (ParamIDs::kInputGain, Constants::kDefaultInputGain);
@@ -141,7 +160,12 @@ void PresetManager::applyPresetData (const LimiterPresetData& data)
     auto setParam = [this] (const char* id, float value)
     {
         if (auto* p = apvts.getParameter (id))
+        {
+            // Gesture so hosts in automation-write/touch mode record the change
+            p->beginChangeGesture();
             p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
     };
 
     setParam (ParamIDs::kInputGain, data.inputGain);

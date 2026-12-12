@@ -14,6 +14,7 @@
 #include "TransientStage.h"
 #include "ReleaseStage.h"
 #include "LimiterStyle.h"
+#include "ChannelConfig.h"
 #include <array>
 
 class LimiterCore
@@ -21,27 +22,60 @@ class LimiterCore
 public:
     LimiterCore() = default;
 
-    void prepare (double sampleRate, int maxBlockSize);
+    /** maxDelaySamples: largest lookahead delay (at this core's rate) that will be requested. */
+    void prepare (double sampleRate, int maxDelaySamples);
     void reset();
 
-    void updateParameters (float lookaheadMs, float attackMs, float releaseMs,
+    /** Changes the processing rate (e.g. oversampling factor switch) without
+        reallocating. Delays requested later must still fit the prepared maximum. */
+    void setSampleRate (double sampleRate);
+
+    /** delaySamples is the lookahead delay at the core's (oversampled) rate.
+        Styles scale the detection window, never the delay, so the latency only
+        depends on the Lookahead parameter. */
+    void updateParameters (int delaySamples, float attackMs, float releaseMs,
                            float transientLink, float releaseLink,
                            float ceilingDB, LimiterStyle style);
 
-    // Process a block of audio in-place. Returns per-channel GR in dB.
-    void process (float** channelData, int numChannels, int numSamples,
-                  float& grOutL, float& grOutR);
+    /** Ceiling only (used for smoothed ceiling moves between parameter updates). */
+    void setCeiling (float ceilingDB);
 
-    int getLatencySamples() const;
+    // Process a block of audio in-place (up to kMaxChannels channels, linked
+    // detection across all of them). Returns GR in dB: channel 0 / channel 1
+    // for mono and stereo, the deepest of all channels in both for surround.
+    // detectData (optional, same layout) drives detection instead of the audio
+    // (external sidechain).
+    void process (float** channelData, int numChannels, int numSamples,
+                  float& grOutL, float& grOutR, const float* const* detectData = nullptr);
+
+    int getLatencySamples() const { return delay; }
+
+    /** At 1x (no oversampling) the style soft clip's distortion is low-passed
+        (0.42 fs, 6th-order elliptic) before it is added back, so the clipper
+        does not put aliased energy right up to Nyquist, where no practical
+        true-peak detector (or DAC) can see the inter-sample peaks it makes.
+        The signal below the clip knee is untouched (bit-transparent). */
+    void setBandLimitClip (bool shouldBandLimit);
 
 private:
-    std::array<TransientStage, 2> transientStages;
-    std::array<ReleaseStage, 2> releaseStages;
+    static constexpr int kMaxChannels = ChannelConfig::kMaxChannels;
+    std::array<TransientStage, kMaxChannels> transientStages;
+    std::array<ReleaseStage, kMaxChannels> releaseStages;
 
     double currentSampleRate = 44100.0;
     float ceiling = -0.3f;
+    float ceilingLinear = 0.966f;
     float transientLinkAmount = 1.0f;
     float releaseLinkAmount = 1.0f;
-    LimiterStyleBehavior styleBehavior;
-    int lookaheadSamplesInt = 0;
+    LimiterStyleBehavior styleBehavior = getStyleBehavior (LimiterStyle::Transparent);
+    int delay = 0;
+
+    bool bandLimitClip = false;
+    struct ClipResidualFilter
+    {
+        float z1[3] {}, z2[3] {};
+        float process (float x) noexcept;
+        void reset() noexcept;
+    };
+    std::array<ClipResidualFilter, kMaxChannels> clipFilters;
 };

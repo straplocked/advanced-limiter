@@ -119,4 +119,4 @@ JUCE recommended LTO flags are applied automatically.
 
 **AU not loading in DAW**: The AU is ad-hoc signed during build. For distribution, code-sign with a Developer ID certificate.
 
-**High CPU usage**: Try increasing buffer size in your DAW, or reduce oversampling from 32x to a lower setting.
+**High CPU usage**: Try increasing buffer size in your DAW, or reduce oversampling from 16x to a lower setting.
