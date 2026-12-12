@@ -14,34 +14,64 @@
 #include <cmath>
 #include <algorithm>
 
+namespace
+{
+    constexpr float kMaxLookaheadMs = 5.0f;          // Lookahead parameter maximum
+    constexpr double kCeilingSlewDbPerSec = 40.0;    // output-level moves are ramped
+    constexpr int kRampChunk = 32;                   // sub-block size while ramping
+}
+
 LimiterEngine::LimiterEngine()
 {
+}
+
+int LimiterEngine::lookaheadSamplesBase() const
+{
+    const float ms = std::clamp (cachedParams.lookaheadMs, 0.0f, kMaxLookaheadMs);
+    return std::max (1, (int) std::lround (ms * 0.001 * currentSampleRate));
 }
 
 void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannels)
 {
     currentSampleRate = sampleRate;
-    currentBlockSize = maxBlockSize;
+    currentBlockSize = std::max (1, maxBlockSize);
+    preparedChannels = std::clamp (numChannels, 1, 2);
 
-    // Prepare sub-components
-    oversampler.prepare (sampleRate, maxBlockSize, numChannels);
-    // Prepare limiter core at the oversampled rate so timing parameters are correct
-    limiterCore.prepare (oversampler.getUpsampledRate(), maxBlockSize * oversampler.getFactor());
+    // Chunks never exceed currentBlockSize (process() splits larger host blocks)
+    oversampler.prepare (sampleRate, currentBlockSize, preparedChannels);
+    oversampler.setFactor (std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex));
+    pendingOversampleFactor = -1;
+
+    const int maxFactor = 1 << Oversampler::kMaxFactorIndex;
+    const int maxLookaheadBase = (int) std::ceil (kMaxLookaheadMs * 0.001 * sampleRate) + 1;
+    limiterCore.prepare (oversampler.getUpsampledRate(), maxLookaheadBase * maxFactor);
+    limiterCore.setSampleRate (oversampler.getUpsampledRate());
+
     dcFilter.prepare (sampleRate);
-    truePeakLimiter.prepare (oversampler.getUpsampledRate());
+    truePeakLimiter.prepare (sampleRate);
     dithering.prepare (sampleRate);
 
-    // Allocate dry buffer for delta mode
-    dryBuffer.setSize (numChannels, maxBlockSize);
+    // Dry delay: large enough for the worst-case latency plus one block
+    const int maxLatency = maxLookaheadBase + oversampler.getMaxLatencySamples()
+                         + truePeakLimiter.getLatencySamples() + currentBlockSize + 8;
+    int size = 1;
+    while (size < maxLatency)
+        size <<= 1;
+    dryMask = size - 1;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        dryPre[(size_t) ch].assign ((size_t) size, 0.0f);
+        dryPost[(size_t) ch].assign ((size_t) size, 0.0f);
+    }
 
-    // Prepare metering
     meterData.prepare (sampleRate);
 
-    // Initialize smoothing
-    smoothedInputGain = 1.0f;
-    smoothedOutputLevel = 1.0f;
+    gainSmoothCoeff = (float) std::exp (-1.0 / (0.02 * sampleRate));
+    mixStep = (float) (1.0 / (0.01 * sampleRate));
 
+    prepared = true;
     reset();
+    updateParameters (cachedParams);
 }
 
 void LimiterEngine::reset()
@@ -53,260 +83,228 @@ void LimiterEngine::reset()
     dithering.reset();
     meterData.reset();
 
-    smoothedInputGain = 1.0f;
-    smoothedOutputLevel = 1.0f;
+    for (int ch = 0; ch < 2; ++ch)
+    {
+        std::fill (dryPre[(size_t) ch].begin(), dryPre[(size_t) ch].end(), 0.0f);
+        std::fill (dryPost[(size_t) ch].begin(), dryPost[(size_t) ch].end(), 0.0f);
+    }
+    dryWrite = 0;
+
+    // Jump straight to the current targets (no fade-in after a reset)
+    smoothedInputGain = MathUtils::dbToGain (cachedParams.inputGain);
+    smoothedCeilingDb = cachedParams.outputLevel;
+    smoothedUnityGain = cachedParams.unityGain ? MathUtils::dbToGain (-cachedParams.inputGain) : 1.0f;
+    bypassMix = cachedParams.bypass ? 1.0f : 0.0f;
+    deltaMix = cachedParams.delta ? 1.0f : 0.0f;
+    encodeMS = decodeMS = cachedParams.channelMode;
+    msSwitchCountdown = 0;
 }
 
 void LimiterEngine::updateParameters (const LimiterParameters& params)
 {
-    // Handle oversampling factor changes safely (avoid heap alloc on audio thread)
-    if (params.oversample != cachedParams.oversample)
-        pendingOversampleFactor = params.oversample;
+    const int os = std::clamp (params.oversample, 0, Oversampler::kMaxFactorIndex);
+    if (os != oversampler.getFactorIndex())
+        pendingOversampleFactor = os;
 
     cachedParams = params;
+    cachedParams.oversample = os;
 
-    // Update limiter core
     limiterCore.updateParameters (
-        params.lookaheadMs,
+        lookaheadSamplesBase() * oversampler.getFactor(),
         params.attackMs,
         params.releaseMs,
         params.transientLink,
         params.releaseLink,
-        params.outputLevel,
-        static_cast<LimiterStyle> (params.limiterStyle));
+        smoothedCeilingDb,
+        static_cast<LimiterStyle> (std::clamp (params.limiterStyle, 0, 7)));
 
-    // Update true peak limiter ceiling
-    truePeakLimiter.setCeiling (params.outputLevel);
+    truePeakLimiter.setCeiling (smoothedCeilingDb);
+    truePeakLimiter.setTruePeakMode (params.truePeak);
+    truePeakLimiter.setReleaseMs (10.0f);
 
-    // Update dithering
     dithering.setEnabled (params.ditherOn);
     dithering.setBitDepth (params.ditherBits);
     dithering.setNoiseShaping (params.noiseShape);
 }
 
-void LimiterEngine::process (juce::AudioBuffer<float>& buffer)
+void LimiterEngine::applyPendingOversampling()
 {
-    juce::ScopedNoDenormals noDenormals;
-
-    int numChannels = buffer.getNumChannels();
-    int numSamples = buffer.getNumSamples();
-
-    // Handle pending oversampling factor change (safe: between blocks)
-    if (pendingOversampleFactor >= 0)
-    {
-        oversampler.setFactor (pendingOversampleFactor);
-        // Re-prepare core at the oversampled rate
-        limiterCore.prepare (oversampler.getUpsampledRate(), currentBlockSize * oversampler.getFactor());
-        if (cachedParams.truePeak)
-            truePeakLimiter.prepare (oversampler.getUpsampledRate());
-        pendingOversampleFactor = -1;
-    }
-
-    // Bypass: pass audio through unmodified
-    if (cachedParams.bypass)
-    {
-        meterData.pushInputLevel (buffer);
-        meterData.pushGainReduction (0.0f, 0.0f);
-        meterData.pushOutputLevel (buffer);
-        return;
-    }
-
-    // Step 1: Apply input gain (smoothed, per-sample)
-    applyInputGain (buffer);
-
-    // Step 2: Capture input levels for metering
-    meterData.pushInputLevel (buffer);
-
-    // Step 3: Save dry buffer if delta mode is enabled
-    if (cachedParams.delta)
-    {
-        for (int ch = 0; ch < numChannels; ++ch)
-            dryBuffer.copyFrom (ch, 0, buffer, ch, 0, numSamples);
-    }
-
-    // Step 3b: Encode to Mid/Side if enabled
-    if (cachedParams.channelMode)
-        encodeMidSide (buffer);
-
-    // Step 4: DC filter if enabled
-    if (cachedParams.dcFilter)
-    {
-        float* channelPtrs[2] = { nullptr, nullptr };
-        for (int ch = 0; ch < std::min (numChannels, 2); ++ch)
-            channelPtrs[ch] = buffer.getWritePointer (ch);
-
-        dcFilter.process (channelPtrs, std::min (numChannels, 2), numSamples);
-    }
-
-    // Step 5: Oversampler upsample
-    auto oversampledBlock = oversampler.upsample (buffer);
-
-    // Step 6: Get channel pointers from upsampled block
-    int oversampledNumSamples = (int) oversampledBlock.getNumSamples();
-    int oversampledNumChannels = (int) oversampledBlock.getNumChannels();
-
-    float* channelData[2] = { nullptr, nullptr };
-    for (int ch = 0; ch < std::min (oversampledNumChannels, 2); ++ch)
-        channelData[ch] = oversampledBlock.getChannelPointer ((size_t) ch);
-
-    // Step 7: LimiterCore.process (get GR values)
-    float grL = 0.0f, grR = 0.0f;
-    limiterCore.process (channelData, std::min (oversampledNumChannels, 2),
-                         oversampledNumSamples, grL, grR);
-
-    // Step 8: True peak limiter if enabled
-    if (cachedParams.truePeak)
-    {
-        for (int ch = 0; ch < std::min (oversampledNumChannels, 2); ++ch)
-        {
-            for (int i = 0; i < oversampledNumSamples; ++i)
-                channelData[ch][i] = truePeakLimiter.processSample (channelData[ch][i], ch);
-        }
-    }
-
-    // Step 9: Oversampler downsample
-    oversampler.downsample (buffer);
-
-    // Step 10: Dithering if enabled
-    if (cachedParams.ditherOn)
-    {
-        for (int ch = 0; ch < std::min (numChannels, 2); ++ch)
-        {
-            float* data = buffer.getWritePointer (ch);
-            for (int i = 0; i < numSamples; ++i)
-                data[i] = dithering.processSample (data[i], ch);
-        }
-    }
-
-    // Step 10b: Decode from Mid/Side back to L/R
-    if (cachedParams.channelMode)
-        decodeMidSide (buffer);
-
-    // Step 11: Apply output ceiling (hard clip at ceiling level)
-    applyOutputCeiling (buffer);
-
-    // Step 11b: Detect clipped samples for statistics
-    {
-        float ceilingLinear = MathUtils::dbToGain (cachedParams.outputLevel);
-        for (int ch = 0; ch < std::min (numChannels, 2); ++ch)
-        {
-            const float* data = buffer.getReadPointer (ch);
-            for (int i = 0; i < numSamples; ++i)
-                meterData.pushClipSample (data[i], ceilingLinear);
-        }
-    }
-
-    // Step 12: Feed true peak meter with output samples
-    for (int ch = 0; ch < std::min (numChannels, 2); ++ch)
-    {
-        const float* data = buffer.getReadPointer (ch);
-        for (int i = 0; i < numSamples; ++i)
-            meterData.pushTruePeakSample (data[i], ch);
-    }
-
-    // Step 13: Capture output levels and GR for metering
-    meterData.pushGainReduction (grL, grR);
-    meterData.pushOutputLevel (buffer);
-
-    // Step 14: Delta mode: output = dry - wet
-    if (cachedParams.delta)
-    {
-        for (int ch = 0; ch < numChannels; ++ch)
-        {
-            float* wet = buffer.getWritePointer (ch);
-            const float* dry = dryBuffer.getReadPointer (ch);
-            for (int i = 0; i < numSamples; ++i)
-                wet[i] = dry[i] - wet[i];
-        }
-    }
-
-    // Step 15: Unity gain compensation: multiply by inverse of input gain
-    if (cachedParams.unityGain && std::abs (cachedParams.inputGain) > 0.01f)
-    {
-        float compensationGain = MathUtils::dbToGain (-cachedParams.inputGain);
-        buffer.applyGain (compensationGain);
-    }
-}
-
-void LimiterEngine::applyInputGain (juce::AudioBuffer<float>& buffer)
-{
-    float targetGain = MathUtils::dbToGain (cachedParams.inputGain);
-
-    int numChannels = buffer.getNumChannels();
-    int numSamples = buffer.getNumSamples();
-
-    // Smooth per-sample to avoid clicks
-    constexpr float smoothingCoeff = 0.9995f;
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        smoothedInputGain += (1.0f - smoothingCoeff) * (targetGain - smoothedInputGain);
-
-        for (int ch = 0; ch < numChannels; ++ch)
-            buffer.getWritePointer (ch)[i] *= smoothedInputGain;
-    }
-}
-
-void LimiterEngine::applyOutputCeiling (juce::AudioBuffer<float>& buffer)
-{
-    float ceilingLinear = MathUtils::dbToGain (cachedParams.outputLevel);
-
-    int numChannels = buffer.getNumChannels();
-    int numSamples = buffer.getNumSamples();
-
-    for (int ch = 0; ch < numChannels; ++ch)
-    {
-        float* data = buffer.getWritePointer (ch);
-        for (int i = 0; i < numSamples; ++i)
-            data[i] = std::clamp (data[i], -ceilingLinear, ceilingLinear);
-    }
-}
-
-void LimiterEngine::encodeMidSide (juce::AudioBuffer<float>& buffer)
-{
-    if (buffer.getNumChannels() < 2)
+    if (pendingOversampleFactor < 0)
         return;
 
-    constexpr float kScale = 0.7071067811865476f;  // 1 / sqrt(2)
-    float* left  = buffer.getWritePointer (0);
-    float* right = buffer.getWritePointer (1);
-    int numSamples = buffer.getNumSamples();
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        float l = left[i];
-        float r = right[i];
-        left[i]  = (l + r) * kScale;   // Mid
-        right[i] = (l - r) * kScale;   // Side
-    }
-}
-
-void LimiterEngine::decodeMidSide (juce::AudioBuffer<float>& buffer)
-{
-    if (buffer.getNumChannels() < 2)
-        return;
-
-    constexpr float kScale = 0.7071067811865476f;  // 1 / sqrt(2)
-    float* mid  = buffer.getWritePointer (0);
-    float* side = buffer.getWritePointer (1);
-    int numSamples = buffer.getNumSamples();
-
-    for (int i = 0; i < numSamples; ++i)
-    {
-        float m = mid[i];
-        float s = side[i];
-        mid[i]  = (m + s) * kScale;    // Left
-        side[i] = (m - s) * kScale;    // Right
-    }
+    oversampler.setFactor (pendingOversampleFactor);
+    limiterCore.setSampleRate (oversampler.getUpsampledRate());
+    pendingOversampleFactor = -1;
+    updateParameters (cachedParams);   // re-derive rate-dependent coefficients
 }
 
 int LimiterEngine::getLatencySamples() const
 {
-    int latency = limiterCore.getLatencySamples();
-    latency += oversampler.getLatencySamples();
+    return lookaheadSamplesBase() + oversampler.getLatencySamples() + truePeakLimiter.getLatencySamples();
+}
 
-    if (cachedParams.truePeak)
-        latency += truePeakLimiter.getLatencySamples();
+void LimiterEngine::process (juce::AudioBuffer<float>& buffer)
+{
+    if (! prepared)
+        return;
 
-    return latency;
+    const int total = buffer.getNumSamples();
+    const int numCh = std::min (buffer.getNumChannels(), preparedChannels);
+    if (numCh <= 0 || total <= 0)
+        return;
+
+    // Hosts may send more samples than announced in prepareToPlay; split.
+    // While the ceiling is ramping, use short sub-blocks so the ramp is smooth.
+    for (int start = 0; start < total;)
+    {
+        const bool ramping = std::abs (cachedParams.outputLevel - smoothedCeilingDb) > 1e-4f;
+        const int n = std::min (ramping ? std::min (kRampChunk, currentBlockSize) : currentBlockSize, total - start);
+        juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), numCh, start, n);
+        processChunk (chunk);
+        start += n;
+    }
+}
+
+void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
+{
+    juce::ScopedNoDenormals noDenormals;
+
+    applyPendingOversampling();
+
+    const int numChannels = std::min (buffer.getNumChannels(), 2);
+    const int numSamples = buffer.getNumSamples();
+
+    // Ramp the ceiling (avoids a gain step when Output Level is moved)
+    {
+        const float maxStep = (float) (kCeilingSlewDbPerSec * numSamples / currentSampleRate);
+        smoothedCeilingDb += std::clamp (cachedParams.outputLevel - smoothedCeilingDb, -maxStep, maxStep);
+        limiterCore.setCeiling (smoothedCeilingDb);
+        truePeakLimiter.setCeiling (smoothedCeilingDb);
+    }
+    float* const* data = buffer.getArrayOfWritePointers();
+
+    // 1. Dry copy (pre gain), input gain (smoothed), dry copy (post gain)
+    const float targetGain = MathUtils::dbToGain (cachedParams.inputGain);
+    for (int i = 0; i < numSamples; ++i)
+    {
+        smoothedInputGain = targetGain + (smoothedInputGain - targetGain) * gainSmoothCoeff;
+        const size_t w = (size_t) ((dryWrite + i) & dryMask);
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            dryPre[(size_t) ch][w] = data[ch][i];
+            data[ch][i] *= smoothedInputGain;
+            dryPost[(size_t) ch][w] = data[ch][i];
+        }
+    }
+
+    meterData.pushInputLevel (buffer);
+
+    // 2. Mid/Side encode. Decoding switches only after the samples encoded
+    //    the old way have left the core, so toggling never mis-decodes.
+    const int msDelay = limiterCore.getLatencySamples() / oversampler.getFactor() + oversampler.getLatencySamples();
+    if (cachedParams.channelMode != encodeMS)
+    {
+        encodeMS = cachedParams.channelMode;
+        msSwitchCountdown = msDelay;
+        if (msSwitchCountdown == 0)
+            decodeMS = encodeMS;
+    }
+
+    constexpr float kScale = 0.7071067811865476f;
+    if (encodeMS && numChannels == 2)
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float l = data[0][i], r = data[1][i];
+            data[0][i] = (l + r) * kScale;
+            data[1][i] = (l - r) * kScale;
+        }
+    }
+
+    // 3. DC filter
+    if (cachedParams.dcFilter)
+        dcFilter.process (const_cast<float**> (data), numChannels, numSamples);
+
+    // 4. Oversampled lookahead limiter
+    auto oversampledBlock = oversampler.upsample (buffer);
+    const int osSamples = (int) oversampledBlock.getNumSamples();
+    const int osChannels = std::min ((int) oversampledBlock.getNumChannels(), 2);
+    float* osData[2] = { nullptr, nullptr };
+    for (int ch = 0; ch < osChannels; ++ch)
+        osData[ch] = oversampledBlock.getChannelPointer ((size_t) ch);
+
+    float grL = 0.0f, grR = 0.0f;
+    limiterCore.process (osData, osChannels, osSamples, grL, grR);
+    oversampler.downsample (buffer);
+
+    // 5. Mid/Side decode (sample-accurate switch)
+    if (numChannels == 2 && (decodeMS || msSwitchCountdown > 0))
+    {
+        for (int i = 0; i < numSamples; ++i)
+        {
+            if (msSwitchCountdown > 0 && --msSwitchCountdown == 0)
+                decodeMS = encodeMS;
+            if (decodeMS)
+            {
+                const float m = data[0][i], s = data[1][i];
+                data[0][i] = (m + s) * kScale;
+                data[1][i] = (m - s) * kScale;
+            }
+        }
+    }
+
+    // 6. Final brickwall stage on the L/R signal that leaves the plugin
+    truePeakLimiter.process (data, numChannels, numSamples);
+    const float finalGr = truePeakLimiter.getLastGainReductionDb();
+    grL = std::min (grL, finalGr);
+    grR = std::min (grR, finalGr);
+
+    // 7. Metering of the limited signal
+    const float ceilingLinear = MathUtils::dbToGain (smoothedCeilingDb);
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        const float* d = buffer.getReadPointer (ch);
+        for (int i = 0; i < numSamples; ++i)
+        {
+            meterData.pushClipSample (d[i], ceilingLinear);
+            meterData.pushTruePeakSample (d[i], ch);
+        }
+    }
+    meterData.pushGainReduction (grL, grR);
+    meterData.pushOutputLevel (buffer);
+
+    // 8. Monitoring (delta, unity gain), dither, bypass crossfade
+    const int latency = getLatencySamples();
+    const float deltaTarget = cachedParams.delta ? 1.0f : 0.0f;
+    const float bypassTarget = cachedParams.bypass ? 1.0f : 0.0f;
+    const float unityTarget = cachedParams.unityGain ? MathUtils::dbToGain (-cachedParams.inputGain) : 1.0f;
+    const bool monitoring = cachedParams.delta || cachedParams.unityGain || deltaMix > 0.0f
+                            || std::abs (smoothedUnityGain - 1.0f) > 1e-6f;
+    dithering.setOutputLimit (monitoring ? 1.0f : ceilingLinear);
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        deltaMix += std::clamp (deltaTarget - deltaMix, -mixStep, mixStep);
+        bypassMix += std::clamp (bypassTarget - bypassMix, -mixStep, mixStep);
+        smoothedUnityGain = unityTarget + (smoothedUnityGain - unityTarget) * gainSmoothCoeff;
+
+        const size_t r = (size_t) ((dryWrite + i - latency) & dryMask);
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            float y = data[ch][i];
+            if (deltaMix > 0.0f)
+                y += deltaMix * ((dryPost[(size_t) ch][r] - y) - y);
+            y *= smoothedUnityGain;
+
+            if (cachedParams.ditherOn && bypassMix < 1.0f)
+                y = dithering.processSample (y, ch);
+
+            if (bypassMix > 0.0f)
+                y += bypassMix * (dryPre[(size_t) ch][r] - y);
+
+            data[ch][i] = y;
+        }
+    }
+
+    dryWrite += numSamples;
 }

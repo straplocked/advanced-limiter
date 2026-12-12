@@ -19,7 +19,21 @@
 #include "Dithering.h"
 #include "../parameters/LimiterParameterAttachment.h"
 #include "../metering/LevelMeterData.h"
+#include <array>
+#include <cstdint>
+#include <vector>
 
+/**
+ * Signal flow (per block, all allocation-free after prepare()):
+ *
+ *  input gain (smoothed) -> [M/S encode] -> [DC filter] -> oversample up
+ *  -> LimiterCore (lookahead, styles) -> oversample down -> [M/S decode]
+ *  -> final brickwall stage (true-peak or sample-peak, L/R) -> meters
+ *  -> delta / unity-gain monitoring -> dither (last) -> bypass crossfade
+ *
+ * Latency = lookahead + oversampler + final stage, all in base-rate samples.
+ * Bypass and delta use a latency-aligned copy of the input.
+ */
 class LimiterEngine
 {
 public:
@@ -31,11 +45,19 @@ public:
     void process (juce::AudioBuffer<float>& buffer);
 
     LevelMeterData& getMeterData() { return meterData; }
+
+    /** Latency for the current parameters, in base-rate samples. */
     int getLatencySamples() const;
 
 private:
+    void processChunk (juce::AudioBuffer<float>& buffer);
+    void applyPendingOversampling();
+    int lookaheadSamplesBase() const;
+
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
+    int preparedChannels = 2;
+    bool prepared = false;
 
     LimiterCore limiterCore;
     DCFilter dcFilter;
@@ -43,19 +65,26 @@ private:
     TruePeakLimiter truePeakLimiter;
     Dithering dithering;
 
-    // Dry buffer for delta mode
-    juce::AudioBuffer<float> dryBuffer;
+    // Latency-aligned dry signal: pre input gain (bypass) and post input gain (delta)
+    std::array<std::vector<float>, 2> dryPre, dryPost;
+    int dryMask = 0;
+    int64_t dryWrite = 0;
 
-    // Smoothed gains
+    // Smoothed controls
     float smoothedInputGain = 1.0f;
-    float smoothedOutputLevel = 1.0f;
+    float smoothedCeilingDb = -0.3f;
+    float smoothedUnityGain = 1.0f;
+    float bypassMix = 0.0f;
+    float deltaMix = 0.0f;
+    float gainSmoothCoeff = 0.999f;   // one-pole, ~20 ms
+    float mixStep = 0.001f;           // linear ramp, ~10 ms
+
+    // Mid/Side switching: decoding follows encoding after the processing delay
+    bool encodeMS = false;
+    bool decodeMS = false;
+    int msSwitchCountdown = 0;
 
     LimiterParameters cachedParams;
     LevelMeterData meterData;
     int pendingOversampleFactor = -1;
-
-    void applyInputGain (juce::AudioBuffer<float>& buffer);
-    void applyOutputCeiling (juce::AudioBuffer<float>& buffer);
-    void encodeMidSide (juce::AudioBuffer<float>& buffer);
-    void decodeMidSide (juce::AudioBuffer<float>& buffer);
 };

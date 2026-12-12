@@ -24,6 +24,11 @@ AdvancedLimiterProcessor::AdvancedLimiterProcessor()
       midiLearnManager (apvts)
 {
     paramAttachment.init (apvts);
+
+    // Report a sensible latency before the first prepareToPlay (some hosts and
+    // validators query it right after instantiation); refined in prepareToPlay.
+    limiterEngine.updateParameters (paramAttachment.getCurrentParameters());
+    setLatencySamples (limiterEngine.getLatencySamples());
 }
 
 AdvancedLimiterProcessor::~AdvancedLimiterProcessor() = default;
@@ -35,7 +40,9 @@ const juce::String AdvancedLimiterProcessor::getName() const
 
 void AdvancedLimiterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    limiterEngine.prepare (sampleRate, samplesPerBlock, getTotalNumOutputChannels());
+    limiterEngine.updateParameters (paramAttachment.getCurrentParameters());
+    limiterEngine.prepare (sampleRate, samplesPerBlock, getMainBusNumOutputChannels());
+    setLatencySamples (limiterEngine.getLatencySamples());
 }
 
 void AdvancedLimiterProcessor::releaseResources()
@@ -83,24 +90,7 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     auto params = paramAttachment.getCurrentParameters();
     limiterEngine.updateParameters (params);
 
-    // Get sidechain buffer if available
-    const juce::AudioBuffer<float>* sidechainBuffer = nullptr;
-    juce::AudioBuffer<float> scBuf;
-    if (params.scExternal && getBus (true, 1) != nullptr && getBus (true, 1)->isEnabled())
-    {
-        auto scChannels = getBus (true, 1)->getNumberOfChannels();
-        if (scChannels > 0)
-        {
-            int mainChannels = getBus (true, 0)->getNumberOfChannels();
-            scBuf.setSize (scChannels, buffer.getNumSamples(), false, false, true);
-            for (int ch = 0; ch < scChannels; ++ch)
-            {
-                if (mainChannels + ch < buffer.getNumChannels())
-                    scBuf.copyFrom (ch, 0, buffer, mainChannels + ch, 0, buffer.getNumSamples());
-            }
-            sidechainBuffer = &scBuf;
-        }
-    }
+    // Note: the external sidechain bus is declared but not used for detection yet.
 
     // Process MIDI learn CC mappings
     midiLearnManager.processMidi (midiMessages);
@@ -111,8 +101,17 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     auto mainBuffer = getBusBuffer (buffer, true, 0);
     limiterEngine.process (mainBuffer);
 
-    // Report latency
-    setLatencySamples (limiterEngine.getLatencySamples());
+    // Report latency changes (lookahead / oversampling). JUCE forwards this to
+    // the host asynchronously; the value is also set in prepareToPlay().
+    const int latency = limiterEngine.getLatencySamples();
+    if (latency != getLatencySamples())
+        setLatencySamples (latency);
+}
+
+juce::AudioProcessorParameter* AdvancedLimiterProcessor::getBypassParameter() const
+{
+    // Host bypass drives our own latency-compensated, click-free bypass
+    return apvts.getParameter (ParamIDs::kBypass);
 }
 
 juce::AudioProcessorEditor* AdvancedLimiterProcessor::createEditor()

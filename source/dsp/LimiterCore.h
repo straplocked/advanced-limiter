@@ -21,18 +21,29 @@ class LimiterCore
 public:
     LimiterCore() = default;
 
-    void prepare (double sampleRate, int maxBlockSize);
+    /** maxDelaySamples: largest lookahead delay (at this core's rate) that will be requested. */
+    void prepare (double sampleRate, int maxDelaySamples);
     void reset();
 
-    void updateParameters (float lookaheadMs, float attackMs, float releaseMs,
+    /** Changes the processing rate (e.g. oversampling factor switch) without
+        reallocating. Delays requested later must still fit the prepared maximum. */
+    void setSampleRate (double sampleRate);
+
+    /** delaySamples is the lookahead delay at the core's (oversampled) rate.
+        Styles scale the detection window, never the delay, so the latency only
+        depends on the Lookahead parameter. */
+    void updateParameters (int delaySamples, float attackMs, float releaseMs,
                            float transientLink, float releaseLink,
                            float ceilingDB, LimiterStyle style);
+
+    /** Ceiling only (used for smoothed ceiling moves between parameter updates). */
+    void setCeiling (float ceilingDB);
 
     // Process a block of audio in-place. Returns per-channel GR in dB.
     void process (float** channelData, int numChannels, int numSamples,
                   float& grOutL, float& grOutR);
 
-    int getLatencySamples() const;
+    int getLatencySamples() const { return delay; }
 
 private:
     std::array<TransientStage, 2> transientStages;
@@ -40,8 +51,9 @@ private:
 
     double currentSampleRate = 44100.0;
     float ceiling = -0.3f;
+    float ceilingLinear = 0.966f;
     float transientLinkAmount = 1.0f;
     float releaseLinkAmount = 1.0f;
-    LimiterStyleBehavior styleBehavior;
-    int lookaheadSamplesInt = 0;
+    LimiterStyleBehavior styleBehavior = getStyleBehavior (LimiterStyle::Transparent);
+    int delay = 0;
 };

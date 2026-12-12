@@ -10,23 +10,45 @@
  */
 
 #include "LimiterCore.h"
-#include "../utils/MathUtils.h"
 #include <cmath>
 #include <algorithm>
 
-void LimiterCore::prepare (double sampleRate, int /*maxBlockSize*/)
+namespace
+{
+    inline float dbToGainFast (float dB) { return std::exp (dB * 0.11512925464970229f); } // ln(10)/20
+
+    /** Soft clipper that is the identity below the knee (so the limiter stays
+        bit-transparent when it is not working) and saturates smoothly towards
+        1.0 above it. Continuous value and slope at the knee. */
+    inline float kneeClip (float x, float knee)
+    {
+        const float a = std::abs (x);
+        if (a <= knee)
+            return x;
+        const float range = 1.0f - knee;
+        const float y = knee + range * std::tanh ((a - knee) / range);
+        return std::copysign (y, x);
+    }
+}
+
+void LimiterCore::prepare (double sampleRate, int maxDelaySamples)
 {
     currentSampleRate = sampleRate;
 
-    // Compute max lookahead samples (10ms at current sample rate)
-    int maxLookaheadSamples = (int) (0.010 * sampleRate) + 1;
-
     for (auto& ts : transientStages)
-        ts.prepare (sampleRate, maxLookaheadSamples);
+        ts.prepare (sampleRate, maxDelaySamples);
 
     for (auto& rs : releaseStages)
         rs.prepare (sampleRate);
 
+    reset();
+}
+
+void LimiterCore::setSampleRate (double sampleRate)
+{
+    currentSampleRate = sampleRate;
+    for (auto& rs : releaseStages)
+        rs.prepare (sampleRate);
     reset();
 }
 
@@ -39,29 +61,27 @@ void LimiterCore::reset()
         rs.reset();
 }
 
-void LimiterCore::updateParameters (float lookaheadMs, float attackMs, float releaseMs,
+void LimiterCore::updateParameters (int delaySamples, float attackMs, float releaseMs,
                                      float transientLink, float releaseLink,
                                      float ceilingDB, LimiterStyle style)
 {
-    // Get style behavior
     styleBehavior = getStyleBehavior (style);
 
-    // Scale parameters by style multipliers
-    float scaledLookahead = lookaheadMs * styleBehavior.lookaheadScale;
-    float scaledAttack = attackMs * styleBehavior.attackScale;
-    float scaledRelease = releaseMs * styleBehavior.releaseScale;
+    const float scaledAttack = attackMs * styleBehavior.attackScale;
+    const float scaledRelease = releaseMs * styleBehavior.releaseScale;
 
-    // Compute lookahead in samples
-    lookaheadSamplesInt = std::max (1, (int) (scaledLookahead * 0.001f * (float) currentSampleRate));
+    // The style's lookahead scale shortens the detection window (later, harder
+    // attack). Scales above 1 cannot look further ahead than the delay.
+    delay = std::max (0, delaySamples);
+    const int window = std::max (1, (int) std::lround ((float) (delay + 1) * std::min (1.0f, styleBehavior.lookaheadScale)));
 
-    // Set transient stages
     for (auto& ts : transientStages)
     {
-        ts.setLookaheadSamples (lookaheadSamplesInt);
+        ts.setLookahead (delay, window);
         ts.setTransientPreserve (styleBehavior.transientPreserve);
     }
+    delay = transientStages[0].getDelaySamples();
 
-    // Set release stages
     for (auto& rs : releaseStages)
     {
         rs.setAttackMs (scaledAttack);
@@ -70,93 +90,72 @@ void LimiterCore::updateParameters (float lookaheadMs, float attackMs, float rel
         rs.setProgramDependentRelease (styleBehavior.programDepRelease);
     }
 
-    // Store ceiling and link amounts (convert from 0-100% to 0-1)
     ceiling = ceilingDB;
+    ceilingLinear = dbToGainFast (ceilingDB);
     transientLinkAmount = transientLink * 0.01f;
     releaseLinkAmount = releaseLink * 0.01f;
+}
+
+void LimiterCore::setCeiling (float ceilingDB)
+{
+    ceiling = ceilingDB;
+    ceilingLinear = dbToGainFast (ceilingDB);
 }
 
 void LimiterCore::process (float** channelData, int numChannels, int numSamples,
                             float& grOutL, float& grOutR)
 {
-    int chCount = std::min (numChannels, 2);
+    const int chCount = std::min (numChannels, 2);
     float peakGRL = 0.0f;
     float peakGRR = 0.0f;
 
+    const bool clip = styleBehavior.clipAmount > 0.0f;
+    const float knee = 1.0f - styleBehavior.clipAmount;
+
     for (int i = 0; i < numSamples; ++i)
     {
-        // Step a: Feed each channel's sample to its transient stage
         float transientGR[2] = { 0.0f, 0.0f };
         for (int ch = 0; ch < chCount; ++ch)
-            transientGR[ch] = transientStages[(size_t) ch].processSample (channelData[ch][i], ceiling);
+            transientGR[ch] = transientStages[(size_t) ch].processSample (channelData[ch][i], ceilingLinear, ceiling);
 
-        // For mono, duplicate
         if (chCount == 1)
             transientGR[1] = transientGR[0];
 
-        // Step c: Channel link for transient GR
-        // min() picks the most aggressive (most negative) GR
-        float linkedTransientGR = std::min (transientGR[0], transientGR[1]);
-        float smoothedTransientGR[2];
-        for (int ch = 0; ch < chCount; ++ch)
-        {
-            smoothedTransientGR[ch] = transientLinkAmount * linkedTransientGR
-                                    + (1.0f - transientLinkAmount) * transientGR[ch];
-        }
-
-        // Step d: Feed linked GR to release stage per channel
+        // Channel link for transient GR (min = most reduction)
+        const float linkedTransientGR = std::min (transientGR[0], transientGR[1]);
         float releaseGR[2] = { 0.0f, 0.0f };
         for (int ch = 0; ch < chCount; ++ch)
-            releaseGR[ch] = releaseStages[(size_t) ch].processSample (smoothedTransientGR[ch]);
+        {
+            const float tgr = transientLinkAmount * linkedTransientGR
+                            + (1.0f - transientLinkAmount) * transientGR[ch];
+            releaseGR[ch] = releaseStages[(size_t) ch].processSample (tgr);
+        }
 
-        // For mono, duplicate
         if (chCount == 1)
             releaseGR[1] = releaseGR[0];
 
-        // Step f: Channel link for release GR
-        float linkedReleaseGR = std::min (releaseGR[0], releaseGR[1]);
-        float finalGR[2];
+        const float linkedReleaseGR = std::min (releaseGR[0], releaseGR[1]);
+        float finalGR[2] = { 0.0f, 0.0f };
         for (int ch = 0; ch < chCount; ++ch)
         {
             finalGR[ch] = releaseLinkAmount * linkedReleaseGR
                         + (1.0f - releaseLinkAmount) * releaseGR[ch];
-        }
 
-        // Step g: Read delayed sample from transient stage
-        // Step h: Apply combined GR: output = delayed * dbToGain(finalGR)
-        for (int ch = 0; ch < chCount; ++ch)
-        {
-            float delayed = transientStages[(size_t) ch].readDelayed();
-            float gain = MathUtils::dbToGain (finalGR[ch]);
-            float output = delayed * gain;
+            float output = transientStages[(size_t) ch].readDelayed();
+            if (finalGR[ch] < 0.0f)
+                output *= dbToGainFast (finalGR[ch]);
 
-            // Step i: Soft clip with tanh if style has clipAmount > 0
-            if (styleBehavior.clipAmount > 0.0f)
-            {
-                float ceilLinear = MathUtils::dbToGain (ceiling);
-                // Normalize to ceiling, apply tanh, scale back
-                float normalized = output / ceilLinear;
-                float clipped = std::tanh (normalized);
-                // Blend between clean and clipped
-                output = ceilLinear * (styleBehavior.clipAmount * clipped
-                                     + (1.0f - styleBehavior.clipAmount) * normalized);
-            }
+            // Style soft clip, relative to the ceiling, only above the knee
+            if (clip)
+                output = ceilingLinear * kneeClip (output / ceilingLinear, knee);
 
-            // Step j: Write back to channelData
             channelData[ch][i] = output;
         }
 
-        // Track peak GR for metering
         peakGRL = std::min (peakGRL, finalGR[0]);
         peakGRR = std::min (peakGRR, finalGR[chCount > 1 ? 1 : 0]);
     }
 
-    // Store peak GR for metering output
     grOutL = peakGRL;
     grOutR = peakGRR;
-}
-
-int LimiterCore::getLatencySamples() const
-{
-    return lookaheadSamplesInt;
 }
