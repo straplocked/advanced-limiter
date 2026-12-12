@@ -52,7 +52,9 @@ class LevelMeterData
 public:
     LevelMeterData() = default;
 
-    void prepare (double sampleRate);
+    /** layout: sets the BS.1770 loudness channel weights, and surround
+        metering (loudest channel on both bars) for more than two channels. */
+    void prepare (double sampleRate, const juce::AudioChannelSet& layout = juce::AudioChannelSet::stereo());
     void reset();
 
     void pushInputLevel (const juce::AudioBuffer<float>& buffer);
@@ -83,6 +85,8 @@ private:
     LimiterMeterFrame latestFrame;
     void publishFrame();
     float computePeakDB (const float* data, int numSamples) const;
+    void peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const;
+    bool surroundTruePeak = false;
 
     TripleBuffer<LimiterMeterFrame> meterBuffer;
     LimiterMeterFrame currentFrame;

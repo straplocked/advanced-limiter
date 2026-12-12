@@ -53,7 +53,7 @@ Gain reduction is computed per-sample:
 2. **Required GR**: `max(0, peakDB - ceilingDB)` in dB
 3. **TransientStage**: Fast one-pole attack envelope with style-dependent time constant
 4. **ReleaseStage**: Release envelope with optional program-dependent adaptive release
-5. **Channel linking**: Transient and release GR are blended between L/R based on link percentages
+5. **Channel linking**: Transient and release GR are blended between each channel's own GR and the deepest GR of all channels, based on the link percentages (stereo and surround alike)
 
 ### Style System
 
@@ -80,7 +80,7 @@ after downsampling and M/S decoding, so it limits exactly what leaves the plugin
 - Detection: 8x polyphase Kaiser-windowed sinc (64 taps per phase, flat to
   0.47 fs within 0.01 dB) with parabolic refinement, and never below a BS.1770-4
   reading. Sample-peak mode uses |x| with the same latency.
-- Gain: stereo-linked sliding-window minimum over attack + guard samples,
+- Gain: linked (all channels) sliding-window minimum over attack + guard samples,
   10 ms one-pole release, then a 0.5 ms moving average. The signal is delayed so
   every sample and its +-4 neighbours already carry the gain they need.
 - Verified offline (tests/TruePeakTests.cpp) against an independent 8x
@@ -127,8 +127,31 @@ Data is transferred to the UI via a lock-free `TripleBuffer`.
 - **Momentary**: 400 ms, **Short-term**: 3 s, updated every 100 ms
 - **Integrated**: 400 ms blocks with 75 % overlap, -70 LUFS absolute and -10 LU relative gates, 0.01 LU histogram (constant memory)
 - **LRA** (`LoudnessRangeMeter`): EBU Tech 3342, short-term values every 100 ms, -20 LU relative gate, 10th-95th percentile
-- Mono is measured as dual mono
+- Channel weights per BS.1770-4: stereo 1/1; surround channels at 60-120 degrees (5.1 Ls/Rs, 7.1 side surrounds) 1.41 (+1.5 dB); LFE excluded; everything else 1.0. Mono is measured as dual mono (weight 2)
 - Verified against EBU Tech 3341 cases 1-4 and Tech 3342 cases 1-4 (tests/LoudnessTests.cpp)
+
+## Channel layouts
+
+Mono, stereo, LCR, quad, 5.0, 5.1, 7.0, 7.1 and 7.1.2 (input = output;
+`ChannelConfig.h`, up to 10 channels). Every stage runs on all channels:
+the lookahead core and the final true-peak stage link detection across all
+channels (Transient/Release Link at 100 % = one gain for every channel, so the
+surround image never shifts), bypass and delta are latency-aligned per channel,
+and dither runs per channel. Mid/Side only applies to stereo. The level and
+true-peak bars show the loudest channel in surround; loudness uses the
+BS.1770 surround weights. The external sidechain stays mono/stereo; its
+channels repeat across the surround channels.
+
+Verified in tests/SurroundTests.cpp: true-peak ceiling on every channel
+(1x and 4x), latency equal to stereo, bit-transparent below the ceiling,
+linked ducking, 5.1 loudness weights (L+R -23 dBFS sine = -23 LUFS, Ls+Rs =
+-21.5 LUFS, LFE not measured), delta null and bypass alignment in 7.1.
+
+Known limit (all layouts): at 1x, input content between 0.47 fs and Nyquist
+(e.g. unfiltered synthetic white noise) is not fully seen by the true-peak
+detector; the strict reference can then read up to ~0.25 dB over. Real
+recordings have no energy there (converter anti-alias filters). At 2x and above
+the oversampler's anti-alias filter removes it.
 
 ## Filters
 

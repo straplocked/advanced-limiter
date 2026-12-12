@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include "ChannelConfig.h"
 
 /**
  * Final brickwall stage, running at the base sample rate after downsampling
@@ -26,7 +27,7 @@
  *    the interpolated maximum.
  *  - Sample-peak mode: |x|.
  *
- * Gain computer (stereo-linked): sliding-window minimum ("hold") over
+ * Gain computer (linked across all channels): sliding-window minimum ("hold") over
  * attack + guard samples, one-pole release, then a moving average over the
  * attack length. The signal is delayed so every sample (and its +-guard/2
  * neighbours, which dominate the interpolated inter-sample value) is multiplied
@@ -50,7 +51,7 @@ public:
     void setTruePeakMode (bool shouldDetectTruePeaks) { truePeakMode = shouldDetectTruePeaks; }
     void setReleaseMs (float ms);
 
-    /** In-place, up to two channels (stereo-linked). */
+    /** In-place, up to ChannelConfig::kMaxChannels channels, all linked. */
     void process (float* const* channels, int numChannels, int numSamples);
 
     int getLatencySamples() const { return kHalfTaps + attack - 1 + kGuard / 2; }
@@ -72,8 +73,8 @@ private:
     float releaseCoeff = 0.99f;
     float lastGrDb = 0.0f;
 
-    std::array<std::vector<float>, 2> input;     // raw input history (mirrored ring: 2 x ringSize)
-    std::array<float, 2> prevPhase7 { 0.0f, 0.0f };
+    std::array<std::vector<float>, ChannelConfig::kMaxChannels> input;     // raw input history (mirrored ring: 2 x ringSize)
+    std::array<float, ChannelConfig::kMaxChannels> prevPhase7 {};
     std::vector<float> intervalReq;              // per-interval requirement (ring)
     std::vector<float> holdVal;                  // monotone deque (ring)
     std::vector<int64_t> holdPos;

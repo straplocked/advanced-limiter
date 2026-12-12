@@ -3,7 +3,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Build](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml/badge.svg)](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml)
 
-A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo channel linking, dithering with noise shaping, oversampling up to 16x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
+A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo and surround (up to 7.1.2) channel linking, dithering with noise shaping, oversampling up to 16x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
 
 ![Advanced Limiter](docs/images/plugin-screenshot.png)
 
@@ -13,7 +13,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **True Peak Limiting** with 4x oversampled inter-sample peak detection
 - **Lookahead** up to 5 ms with automatic latency compensation
 - **Input Gain** vertical fader (-30 to +30 dB) and **Output Level / Ceiling** control (-30 to 0 dB)
-- **Stereo Channel Linking** -- independent Transient Link and Release Link (0-100%) for flexible stereo image control
+- **Channel Linking, stereo and surround** -- independent Transient Link and Release Link (0-100%); mono, stereo, 5.0/5.1, 7.0/7.1 and 7.1.2 with linked detection and BS.1770 surround loudness weights
 - **Oversampling** -- 1x, 2x, 4x, 8x or 16x (linear phase) for reduced aliasing
 - **Dithering** with target bit depth (16/18/20/22/24 bit) and 4 noise shaping modes (Off, Basic, Optimized, Weighted)
 - **DC Filter** -- 5 Hz high-pass to remove sub-sonic DC offset

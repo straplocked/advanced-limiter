@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "../dsp/ChannelConfig.h"
+
 #include "LoudnessRangeMeter.h"
 #include <algorithm>
 #include <array>
@@ -28,15 +30,16 @@
  * - Integrated gating uses a 0.01 LU histogram (constant memory, no allocation
  *   on the audio thread, constant CPU however long the programme is).
  *
- * Mono input is measured as dual mono (the channel counted twice), matching how
- * a mono source is heard on a stereo system.
+ * Channels are summed with BS.1770-4 weights (setChannelWeights): stereo 1/1,
+ * surround channels +1.5 dB, LFE excluded. Mono input is measured as dual mono
+ * (weight 2), matching how a mono source is heard on a stereo system.
  */
 class LoudnessMeter
 {
 public:
     LoudnessMeter() = default;
 
-    void prepare (double sampleRate, int /*numChannels*/)
+    void prepare (double sampleRate)
     {
         sr = sampleRate;
         computeKWeightCoefficients();
@@ -46,7 +49,7 @@ public:
 
     void reset()
     {
-        for (int ch = 0; ch < 2; ++ch)
+        for (int ch = 0; ch < ChannelConfig::kMaxChannels; ++ch)
             shelfState[ch] = hpState[ch] = {};
         hopEnergy.fill (0.0);
         hopIndex = 0;
@@ -63,7 +66,7 @@ public:
 
     void pushBlock (const float* const* channelData, int numChannels, int numSamples)
     {
-        const int ch = std::min (numChannels, 2);
+        const int ch = std::min (numChannels, ChannelConfig::kMaxChannels);
         if (ch <= 0)
             return;
 
@@ -73,15 +76,20 @@ public:
             for (int c = 0; c < ch; ++c)
             {
                 const double y = applyKWeighting ((double) channelData[c][i], c);
-                e += y * y;
+                e += weights[(size_t) c] * y * y;
             }
-            if (ch == 1)
-                e *= 2.0; // dual mono
 
             currentEnergy += e;
             if (++currentCount >= hopSamples)
                 finishHop();
         }
+    }
+
+    /** BS.1770 channel weights (see ChannelConfig::loudnessWeights). */
+    void setChannelWeights (const ChannelConfig::Weights& w)
+    {
+        for (size_t c = 0; c < weights.size(); ++c)
+            weights[c] = (double) w[c];
     }
 
     double getMomentaryLUFS() const { return momentaryLUFS; }
@@ -201,7 +209,8 @@ private:
 
     double sr = 48000.0;
     BiquadCoeffs shelfCoeffs, hpCoeffs;
-    BiquadState shelfState[2], hpState[2];
+    BiquadState shelfState[ChannelConfig::kMaxChannels], hpState[ChannelConfig::kMaxChannels];
+    std::array<double, ChannelConfig::kMaxChannels> weights { 1.0, 1.0 };
 
     int hopSamples = 4800;
     std::array<double, kHopsShortTerm> hopEnergy {};

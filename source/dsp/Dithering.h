@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "ChannelConfig.h"
+
 #include <array>
 #include <random>
 
@@ -43,8 +45,8 @@ private:
 
     // Error feedback history per channel (max 9th order)
     static constexpr int kMaxOrder = 9;
-    std::array<std::array<float, kMaxOrder>, 2> errorHistory;
-    int errorPos[2] = { 0, 0 };
+    std::array<std::array<float, kMaxOrder>, ChannelConfig::kMaxChannels> errorHistory;
+    int errorPos[ChannelConfig::kMaxChannels] = {};
 
     // Noise shaping coefficients
     static constexpr int kMaxCoeffs = 9;

@@ -17,6 +17,7 @@
 #include "Oversampler.h"
 #include "TruePeakLimiter.h"
 #include "Dithering.h"
+#include "ChannelConfig.h"
 #include "../parameters/LimiterParameterAttachment.h"
 #include "../metering/LevelMeterData.h"
 #include <array>
@@ -33,6 +34,9 @@
  *
  * Latency = lookahead + oversampler + final stage, all in base-rate samples.
  * Bypass and delta use a latency-aligned copy of the input.
+ *
+ * Channels: mono, stereo and surround up to ChannelConfig::kMaxChannels
+ * (7.1.2), all channels linked. Mid/Side only applies to stereo.
  */
 class LimiterEngine
 {
@@ -40,6 +44,8 @@ public:
     LimiterEngine();
 
     void prepare (double sampleRate, int maxBlockSize, int numChannels);
+    /** Same, with the host's channel layout (sets the loudness channel weights). */
+    void prepare (double sampleRate, int maxBlockSize, const juce::AudioChannelSet& layout);
     void reset();
     void updateParameters (const LimiterParameters& params);
     /** sidechain (optional): external key for detection, used when the
@@ -70,7 +76,7 @@ private:
     Dithering dithering;
 
     // Latency-aligned dry signal: pre input gain (bypass) and post input gain (delta)
-    std::array<std::vector<float>, 2> dryPre, dryPost;
+    std::array<std::vector<float>, ChannelConfig::kMaxChannels> dryPre, dryPost;
     int dryMask = 0;
     int64_t dryWrite = 0;
 

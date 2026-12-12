@@ -145,49 +145,43 @@ void LimiterCore::setCeiling (float ceilingDB)
 void LimiterCore::process (float** channelData, int numChannels, int numSamples,
                             float& grOutL, float& grOutR, const float* const* detectData)
 {
-    const int chCount = std::min (numChannels, 2);
-    float peakGRL = 0.0f;
-    float peakGRR = 0.0f;
+    const int chCount = std::clamp (numChannels, 1, kMaxChannels);
+    std::array<float, kMaxChannels> peakGR {};
 
     const bool clip = styleBehavior.clipAmount > 0.0f;
     const float knee = 1.0f - styleBehavior.clipAmount;
 
+    std::array<float, kMaxChannels> transientGR {}, releaseGR {};
+
     for (int i = 0; i < numSamples; ++i)
     {
-        float transientGR[2] = { 0.0f, 0.0f };
+        // Channel link for transient GR (min = most reduction, across all channels)
+        float linkedTransientGR = 0.0f;
         for (int ch = 0; ch < chCount; ++ch)
         {
             const float x = channelData[ch][i];
             const float d = detectData != nullptr ? detectData[ch][i] : x;
-            transientGR[ch] = transientStages[(size_t) ch].processSample (x, d, ceilingLinear, ceiling);
+            transientGR[(size_t) ch] = transientStages[(size_t) ch].processSample (x, d, ceilingLinear, ceiling);
+            linkedTransientGR = std::min (linkedTransientGR, transientGR[(size_t) ch]);
         }
 
-        if (chCount == 1)
-            transientGR[1] = transientGR[0];
-
-        // Channel link for transient GR (min = most reduction)
-        const float linkedTransientGR = std::min (transientGR[0], transientGR[1]);
-        float releaseGR[2] = { 0.0f, 0.0f };
+        float linkedReleaseGR = 0.0f;
         for (int ch = 0; ch < chCount; ++ch)
         {
             const float tgr = transientLinkAmount * linkedTransientGR
-                            + (1.0f - transientLinkAmount) * transientGR[ch];
-            releaseGR[ch] = releaseStages[(size_t) ch].processSample (tgr);
+                            + (1.0f - transientLinkAmount) * transientGR[(size_t) ch];
+            releaseGR[(size_t) ch] = releaseStages[(size_t) ch].processSample (tgr);
+            linkedReleaseGR = std::min (linkedReleaseGR, releaseGR[(size_t) ch]);
         }
 
-        if (chCount == 1)
-            releaseGR[1] = releaseGR[0];
-
-        const float linkedReleaseGR = std::min (releaseGR[0], releaseGR[1]);
-        float finalGR[2] = { 0.0f, 0.0f };
         for (int ch = 0; ch < chCount; ++ch)
         {
-            finalGR[ch] = releaseLinkAmount * linkedReleaseGR
-                        + (1.0f - releaseLinkAmount) * releaseGR[ch];
+            const float finalGR = releaseLinkAmount * linkedReleaseGR
+                                + (1.0f - releaseLinkAmount) * releaseGR[(size_t) ch];
 
             float output = transientStages[(size_t) ch].readDelayed();
-            if (finalGR[ch] < 0.0f)
-                output *= dbToGainFast (finalGR[ch]);
+            if (finalGR < 0.0f)
+                output *= dbToGainFast (finalGR);
 
             // Style soft clip, relative to the ceiling, only above the knee
             if (clip)
@@ -198,12 +192,17 @@ void LimiterCore::process (float** channelData, int numChannels, int numSamples,
             }
 
             channelData[ch][i] = output;
+            peakGR[(size_t) ch] = std::min (peakGR[(size_t) ch], finalGR);
         }
-
-        peakGRL = std::min (peakGRL, finalGR[0]);
-        peakGRR = std::min (peakGRR, finalGR[chCount > 1 ? 1 : 0]);
     }
 
-    grOutL = peakGRL;
-    grOutR = peakGRR;
+    if (chCount <= 2)
+    {
+        grOutL = peakGR[0];
+        grOutR = peakGR[chCount > 1 ? 1 : 0];
+    }
+    else
+    {
+        grOutL = grOutR = *std::min_element (peakGR.begin(), peakGR.begin() + chCount);
+    }
 }

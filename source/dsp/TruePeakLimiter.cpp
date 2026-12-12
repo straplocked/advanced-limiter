@@ -82,7 +82,7 @@ void TruePeakLimiter::reset()
         std::fill (v.begin(), v.end(), 0.0f);
     std::fill (intervalReq.begin(), intervalReq.end(), 1.0f);
     std::fill (avgRing.begin(), avgRing.end(), 1.0f);
-    prevPhase7 = { 0.0f, 0.0f };
+    prevPhase7.fill (0.0f);
     dqHead = 0;
     dqCount = 0;
     avgSum = (double) attack;
@@ -162,7 +162,7 @@ float TruePeakLimiter::detectPeak (int ch, int64_t r)
 
 void TruePeakLimiter::process (float* const* channels, int numChannels, int numSamples)
 {
-    const int chCount = std::min (numChannels, 2);
+    const int chCount = std::min (numChannels, ChannelConfig::kMaxChannels);
     const int latency = getLatencySamples();
     const float invAttack = 1.0f / (float) attack;
     float minGain = 1.0f;

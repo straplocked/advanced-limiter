@@ -14,6 +14,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PluginProcessor.h"
 #include "parameters/ParameterIDs.h"
+#include "dsp/ChannelConfig.h"
 #include <cmath>
 #include <complex>
 #include <memory>
@@ -86,12 +87,15 @@ namespace TestHelpers
         explicit Harness (double sr = 48000.0, int block = 512, int channels = 2)
             : proc (std::make_unique<AdvancedLimiterProcessor>()), sampleRate (sr), blockSize (block), numChannels (channels)
         {
-            if (channels == 1)
+            if (channels != 2)
             {
+                // 1 = mono, 6 = 5.1, 8 = 7.1, 10 = 7.1.2 (ChannelConfig::defaultLayout)
                 auto layout = proc->getBusesLayout();
-                layout.inputBuses.getReference (0) = juce::AudioChannelSet::mono();
-                layout.outputBuses.getReference (0) = juce::AudioChannelSet::mono();
-                proc->setBusesLayout (layout);
+                layout.inputBuses.getReference (0) = ChannelConfig::defaultLayout (channels);
+                layout.outputBuses.getReference (0) = ChannelConfig::defaultLayout (channels);
+                const bool ok = proc->setBusesLayout (layout);
+                jassert (ok);
+                juce::ignoreUnused (ok);
             }
             proc->setRateAndBufferSizeDetails (sr, block);
         }

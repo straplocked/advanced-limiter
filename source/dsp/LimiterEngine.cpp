@@ -44,18 +44,23 @@ int LimiterEngine::desiredLookaheadSamplesBase() const
 
 void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannels)
 {
+    prepare (sampleRate, maxBlockSize, ChannelConfig::defaultLayout (numChannels));
+}
+
+void LimiterEngine::prepare (double sampleRate, int maxBlockSize, const juce::AudioChannelSet& layout)
+{
     currentSampleRate = sampleRate;
     currentBlockSize = std::max (1, maxBlockSize);
-    preparedChannels = std::clamp (numChannels, 1, 2);
+    preparedChannels = std::clamp (layout.size(), 1, ChannelConfig::kMaxChannels);
 
     // Chunks never exceed currentBlockSize (process() splits larger host blocks)
     oversampler.prepare (sampleRate, currentBlockSize, preparedChannels);
     appliedOversample = std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex);
     appliedLookaheadBase = desiredLookaheadSamplesBase();
     oversampler.setFactor (appliedOversample);
-    scOversampler.prepare (sampleRate, currentBlockSize, 2);
+    scOversampler.prepare (sampleRate, currentBlockSize, preparedChannels);
     scOversampler.setFactor (appliedOversample);
-    scWork.setSize (2, currentBlockSize);
+    scWork.setSize (preparedChannels, currentBlockSize);
 
     const int maxFactor = 1 << Oversampler::kMaxFactorIndex;
     const int maxLookaheadBase = (int) std::ceil (kMaxLookaheadMs * 0.001 * sampleRate) + 1;
@@ -73,13 +78,14 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannel
     while (size < maxLatency)
         size <<= 1;
     dryMask = size - 1;
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < ChannelConfig::kMaxChannels; ++ch)
     {
-        dryPre[(size_t) ch].assign ((size_t) size, 0.0f);
-        dryPost[(size_t) ch].assign ((size_t) size, 0.0f);
+        const size_t len = ch < preparedChannels ? (size_t) size : 0;
+        dryPre[(size_t) ch].assign (len, 0.0f);
+        dryPost[(size_t) ch].assign (len, 0.0f);
     }
 
-    meterData.prepare (sampleRate);
+    meterData.prepare (sampleRate, layout.size() == preparedChannels ? layout : ChannelConfig::defaultLayout (preparedChannels));
 
     gainSmoothCoeff = (float) std::exp (-1.0 / (0.02 * sampleRate));
     mixStep = (float) (1.0 / (0.01 * sampleRate));
@@ -103,7 +109,7 @@ void LimiterEngine::reset()
     dithering.reset();
     meterData.reset();
 
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < ChannelConfig::kMaxChannels; ++ch)
     {
         std::fill (dryPre[(size_t) ch].begin(), dryPre[(size_t) ch].end(), 0.0f);
         std::fill (dryPost[(size_t) ch].begin(), dryPost[(size_t) ch].end(), 0.0f);
@@ -205,7 +211,7 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::
         && (desiredLookaheadSamplesBase() != appliedLookaheadBase || cachedParams.oversample != appliedOversample))
         fadeState = Fade::out;
 
-    const int numChannels = std::min (buffer.getNumChannels(), 2);
+    const int numChannels = std::min (buffer.getNumChannels(), preparedChannels);
     const int numSamples = buffer.getNumSamples();
 
     // Ramp the ceiling (avoids a gain step when Output Level is moved)
@@ -271,7 +277,8 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::
         scWork.setSize (numChannels, numSamples, false, false, true);
         for (int ch = 0; ch < numChannels; ++ch)
         {
-            const float* src = sidechain->getReadPointer (std::min (ch, sidechain->getNumChannels() - 1), scStart);
+            // Stereo key: L/R on L/R; for surround the key channels repeat
+            const float* src = sidechain->getReadPointer (ch % sidechain->getNumChannels(), scStart);
             float* dst = scWork.getWritePointer (ch);
             for (int i = 0; i < numSamples; ++i)
                 dst[i] = sanitise (src[i]) * smoothedInputGain;
@@ -290,21 +297,20 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::
     }
 
     // 4. Oversampled lookahead limiter
-    float* scData[2] = { nullptr, nullptr };
+    float* scData[ChannelConfig::kMaxChannels] = {};
     if (useSidechain)
     {
         auto scBlock = scOversampler.upsample (scWork);
-        for (int ch = 0; ch < std::min ((int) scBlock.getNumChannels(), 2); ++ch)
-            scData[ch] = scBlock.getChannelPointer ((size_t) ch);
-        if (scData[1] == nullptr)
-            scData[1] = scData[0];
+        const int scChannels = std::min ((int) scBlock.getNumChannels(), numChannels);
+        for (int ch = 0; ch < numChannels; ++ch)
+            scData[ch] = scBlock.getChannelPointer ((size_t) std::min (ch, scChannels - 1));
         detect = scData;
     }
 
     auto oversampledBlock = oversampler.upsample (buffer);
     const int osSamples = (int) oversampledBlock.getNumSamples();
-    const int osChannels = std::min ((int) oversampledBlock.getNumChannels(), 2);
-    float* osData[2] = { nullptr, nullptr };
+    const int osChannels = std::min ((int) oversampledBlock.getNumChannels(), numChannels);
+    float* osData[ChannelConfig::kMaxChannels] = {};
     for (int ch = 0; ch < osChannels; ++ch)
         osData[ch] = oversampledBlock.getChannelPointer ((size_t) ch);
 

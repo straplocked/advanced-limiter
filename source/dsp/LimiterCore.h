@@ -14,6 +14,7 @@
 #include "TransientStage.h"
 #include "ReleaseStage.h"
 #include "LimiterStyle.h"
+#include "ChannelConfig.h"
 #include <array>
 
 class LimiterCore
@@ -39,7 +40,9 @@ public:
     /** Ceiling only (used for smoothed ceiling moves between parameter updates). */
     void setCeiling (float ceilingDB);
 
-    // Process a block of audio in-place. Returns per-channel GR in dB.
+    // Process a block of audio in-place (up to kMaxChannels channels, linked
+    // detection across all of them). Returns GR in dB: channel 0 / channel 1
+    // for mono and stereo, the deepest of all channels in both for surround.
     // detectData (optional, same layout) drives detection instead of the audio
     // (external sidechain).
     void process (float** channelData, int numChannels, int numSamples,
@@ -55,8 +58,9 @@ public:
     void setBandLimitClip (bool shouldBandLimit);
 
 private:
-    std::array<TransientStage, 2> transientStages;
-    std::array<ReleaseStage, 2> releaseStages;
+    static constexpr int kMaxChannels = ChannelConfig::kMaxChannels;
+    std::array<TransientStage, kMaxChannels> transientStages;
+    std::array<ReleaseStage, kMaxChannels> releaseStages;
 
     double currentSampleRate = 44100.0;
     float ceiling = -0.3f;
@@ -73,5 +77,5 @@ private:
         float process (float x) noexcept;
         void reset() noexcept;
     };
-    std::array<ClipResidualFilter, 2> clipFilters;
+    std::array<ClipResidualFilter, kMaxChannels> clipFilters;
 };

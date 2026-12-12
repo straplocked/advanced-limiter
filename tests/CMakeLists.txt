@@ -12,6 +12,7 @@ add_executable(AdvancedLimiterTests
     LoudnessTests.cpp
     DitherTests.cpp
     ProcessorTests.cpp
+    SurroundTests.cpp
     Benchmark.cpp
     Screenshots.cpp
 )

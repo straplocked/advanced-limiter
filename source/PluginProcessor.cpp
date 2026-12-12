@@ -13,6 +13,7 @@
 #include "PluginEditor.h"
 #include "parameters/ParameterLayout.h"
 #include "parameters/ParameterIDs.h"
+#include "dsp/ChannelConfig.h"
 
 AdvancedLimiterProcessor::AdvancedLimiterProcessor()
     : AudioProcessor (BusesProperties()
@@ -41,7 +42,7 @@ const juce::String AdvancedLimiterProcessor::getName() const
 void AdvancedLimiterProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     limiterEngine.updateParameters (paramAttachment.getCurrentParameters());
-    limiterEngine.prepare (sampleRate, samplesPerBlock, getMainBusNumOutputChannels());
+    limiterEngine.prepare (sampleRate, samplesPerBlock, getChannelLayoutOfBus (false, 0));
     setLatencySamples (limiterEngine.getLatencySamples());
 }
 
@@ -55,8 +56,8 @@ bool AdvancedLimiterProcessor::isBusesLayoutSupported (const BusesLayout& layout
     auto mainOutput = layouts.getMainOutputChannelSet();
     auto mainInput = layouts.getMainInputChannelSet();
 
-    if (mainOutput != juce::AudioChannelSet::mono()
-        && mainOutput != juce::AudioChannelSet::stereo())
+    // Mono, stereo and surround up to 7.1.2 (ChannelConfig), input == output
+    if (! ChannelConfig::isSupported (mainOutput))
         return false;
 
     if (mainOutput != mainInput)

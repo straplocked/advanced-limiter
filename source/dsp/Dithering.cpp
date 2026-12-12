@@ -21,7 +21,7 @@ void Dithering::prepare (double /*sampleRate*/)
 
 void Dithering::reset()
 {
-    for (int ch = 0; ch < 2; ++ch)
+    for (int ch = 0; ch < ChannelConfig::kMaxChannels; ++ch)
     {
         errorHistory[(size_t) ch].fill (0.0f);
         errorPos[ch] = 0;
@@ -91,7 +91,7 @@ float Dithering::processSample (float input, int channel)
     if (! enabled)
         return input;
 
-    const int ch = std::clamp (channel, 0, 1);
+    const int ch = std::clamp (channel, 0, ChannelConfig::kMaxChannels - 1);
     auto& hist = errorHistory[(size_t) ch];
 
     // Error feedback: v = x - sum(h_k * e[n-k]); y = Q(v + d); e = y - v.
