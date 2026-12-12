@@ -23,8 +23,9 @@ int main (int argc, char** argv)
     const juce::String filter = argc > 1 ? juce::String (argv[1]) : juce::String();
 
     juce::Array<juce::UnitTest*> selected;
-    for (auto* t : juce::UnitTest::getTestsInCategory ("AdvancedLimiter"))
-        if (filter.isEmpty() || t->getName().containsIgnoreCase (filter))
+    const juce::String category = filter.equalsIgnoreCase ("bench") ? "Benchmark" : "AdvancedLimiter";
+    for (auto* t : juce::UnitTest::getTestsInCategory (category))
+        if (filter.isEmpty() || category == "Benchmark" || t->getName().containsIgnoreCase (filter))
             selected.add (t);
 
     runner.runTests (selected);

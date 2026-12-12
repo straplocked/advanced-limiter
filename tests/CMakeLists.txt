@@ -12,6 +12,7 @@ add_executable(AdvancedLimiterTests
     LoudnessTests.cpp
     DitherTests.cpp
     ProcessorTests.cpp
+    Benchmark.cpp
 )
 
 target_compile_features(AdvancedLimiterTests PRIVATE cxx_std_20)
