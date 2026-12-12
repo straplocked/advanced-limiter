@@ -111,7 +111,8 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
         // Label on left side (in margin)
         g.setColour (ColourPalette::axisText());
         juce::String label = (db == 0.0f) ? "0" : juce::String ((int) db);
-        g.drawText (label, area.getX() - 38.0f, y - 7.0f, 33.0f, 13.0f,
+        const float labelY = juce::jlimit (0.0f, (float) getHeight() - 14.0f, y - 7.0f); // keep top "0" inside
+        g.drawText (label, area.getX() - 38.0f, labelY, 33.0f, 14.0f,
                     juce::Justification::centredRight);
     }
 

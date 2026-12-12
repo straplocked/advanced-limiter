@@ -9,6 +9,7 @@
  * (at your option) any later version.
  */
 
+#include <cmath>
 #include "InputGainStrip.h"
 #include "../../parameters/ParameterIDs.h"
 
@@ -27,7 +28,7 @@ InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
     addAndMakeVisible (gainLabel);
 
     gainValue.setJustificationType (juce::Justification::centred);
-    gainValue.setFont (Fonts::getBody (9.0f));
+    gainValue.setFont (Fonts::getMono (9.0f));
     gainValue.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (gainValue);
 
@@ -44,7 +45,10 @@ InputGainStrip::~InputGainStrip()
 
 void InputGainStrip::updateValueLabel()
 {
-    float val = (float) gainSlider.getValue();
+    // Round first so tiny negative values do not print as "-0.0".
+    float val = std::round ((float) gainSlider.getValue() * 10.0f) / 10.0f;
+    if (val == 0.0f)
+        val = 0.0f;
     juce::String text;
     if (val > 0.0f)
         text = "+" + juce::String (val, 1);

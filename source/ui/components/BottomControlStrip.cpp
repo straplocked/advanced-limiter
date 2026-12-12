@@ -127,7 +127,7 @@ void BottomControlStrip::setupKnob (juce::Slider& knob, juce::Label& label, juce
     addAndMakeVisible (label);
 
     value.setJustificationType (juce::Justification::centred);
-    value.setFont (Fonts::getBody (12.0f));
+    value.setFont (Fonts::getMono (12.0f));
     value.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (value);
 }
