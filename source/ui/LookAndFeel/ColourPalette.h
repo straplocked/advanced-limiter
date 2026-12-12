@@ -20,7 +20,7 @@ namespace ColourPalette
     inline juce::Colour curveArea()         { return juce::Colour (0xff0e0e18); }
     inline juce::Colour gridLine()          { return juce::Colour (0xff141420); }
     inline juce::Colour gridLineStrong()    { return juce::Colour (0xff1e1e2c); }
-    inline juce::Colour axisText()          { return juce::Colour (0xff6a7a6a); }
+    inline juce::Colour axisText()          { return juce::Colour (0xff7f8f7f); }
 
     // Limiter-specific colors
     inline juce::Colour gainReduction()     { return juce::Colour (0xffff6633); }  // Orange
@@ -43,7 +43,7 @@ namespace ColourPalette
     inline juce::Colour knobBackground()   { return juce::Colour (0xff141422); }
     inline juce::Colour knobForeground()   { return juce::Colour (0xffbbbbcc); }
     inline juce::Colour textBright()       { return juce::Colour (0xffe8e8e8); }
-    inline juce::Colour textDim()          { return juce::Colour (0xff5a6a5a); }
+    inline juce::Colour textDim()          { return juce::Colour (0xff8a9a8a); }
 
     // Panel gradients
     inline juce::Colour panelTop()         { return juce::Colour (0xff0a0a14); }
