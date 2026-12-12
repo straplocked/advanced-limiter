@@ -118,7 +118,7 @@ target_compile_definitions(AdvancedLimiter
 
 # --- Fast math for DSP performance ---
 if(NOT MSVC)
-    target_compile_options(AdvancedLimiter PRIVATE -ffast-math)
+    target_compile_options(AdvancedLimiter PRIVATE -ffast-math -fno-finite-math-only)
 else()
     target_compile_options(AdvancedLimiter PRIVATE /fp:fast)
 endif()
