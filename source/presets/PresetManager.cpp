@@ -124,8 +124,7 @@ void PresetManager::applyUserPresetFromFile (const juce::File& file)
 
     for (int i = 0; i < 3; ++i)
         if (auto* p = apvts.getParameter (monitoringIDs[i]))
-            if (p->getValue() != keep[i])
-                p->setValueNotifyingHost (keep[i]);
+            p->setValueNotifyingHost (keep[i]);
 }
 
 void PresetManager::resetToDefaults()

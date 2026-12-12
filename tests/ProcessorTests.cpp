@@ -101,8 +101,8 @@ public:
             h.set (ParamIDs::kBypass, 1.0f);
             h.set (ParamIDs::kDelta, 1.0f);
             h.set (ParamIDs::kOutputLevel, -3.0f);
-            const juce::String name = "zz_overnight_test_preset_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 20));
-            expect (pm.saveCurrentAsPreset (name));
+            const juce::String presetName = "zz_overnight_test_preset_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 20));
+            expect (pm.saveCurrentAsPreset (presetName));
             const int idx = pm.getCurrentPresetIndex();
             h.set (ParamIDs::kBypass, 0.0f);
             h.set (ParamIDs::kDelta, 0.0f);
