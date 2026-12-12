@@ -39,4 +39,6 @@ private:
     float adaptiveReleaseCoeff = 0.0f;
     float grAccumulator = 0.0f;
     int grDurationSamples = 0;
+    bool inRelease = false;
+    float activeReleaseCoeff = 0.0f;
 };

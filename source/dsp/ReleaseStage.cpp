@@ -26,6 +26,7 @@ void ReleaseStage::reset()
     grAccumulator = 0.0f;
     grDurationSamples = 0;
     adaptiveReleaseCoeff = 0.0f;
+    inRelease = false;
 }
 
 void ReleaseStage::setAttackMs (float ms)
@@ -57,6 +58,7 @@ float ReleaseStage::processSample (float targetGRdB)
     {
         // Need more reduction (attack phase)
         holdCounter = holdSamples;
+        inRelease = false;
         currentGR += (1.0f - attackCoeff) * (targetGRdB - currentGR);
 
         // Accumulate statistics for program-dependent release
@@ -73,31 +75,34 @@ float ReleaseStage::processSample (float targetGRdB)
     }
     else
     {
-        // Release phase
-        float relCoeff = releaseCoeff;
-
-        if (programDepRelease && grDurationSamples > 0)
+        // Release phase. The program-dependent coefficient only depends on the
+        // statistics of the event that just ended, so compute it once when the
+        // release starts instead of per sample (log/exp per sample at 16x is costly).
+        if (! inRelease)
         {
-            // Compute average GR depth during the limiting event
-            float avgGRDepth = grAccumulator / (float) grDurationSamples;
+            inRelease = true;
+            activeReleaseCoeff = releaseCoeff;
 
-            // Compute duration in milliseconds
-            float durationMs = (float) grDurationSamples / (float) sr * 1000.0f;
+            if (programDepRelease && grDurationSamples > 0)
+            {
+                // Average GR depth and duration of the limiting event
+                float avgGRDepth = grAccumulator / (float) grDurationSamples;
+                float durationMs = (float) grDurationSamples / (float) sr * 1000.0f;
 
-            // Adaptive release: deeper and longer events get slower release
-            // Scale factor ranges from 0.5 (fast) to 3.0 (slow)
-            float depthFactor = std::clamp (avgGRDepth / 12.0f, 0.0f, 1.0f);
-            float durationFactor = std::clamp (durationMs / 200.0f, 0.0f, 1.0f);
-            float adaptiveScale = 0.5f + 2.5f * (depthFactor * 0.6f + durationFactor * 0.4f);
+                // Deeper and longer events get slower release (0.5x .. 3x)
+                float depthFactor = std::clamp (avgGRDepth / 12.0f, 0.0f, 1.0f);
+                float durationFactor = std::clamp (durationMs / 200.0f, 0.0f, 1.0f);
+                float adaptiveScale = 0.5f + 2.5f * (depthFactor * 0.6f + durationFactor * 0.4f);
 
-            // Compute adaptive release coefficient
-            float baseTimeConst = -1.0f / std::log (releaseCoeff + 1e-30f);
-            float adaptiveTimeConst = baseTimeConst * adaptiveScale;
-            adaptiveReleaseCoeff = std::exp (-1.0f / std::max (adaptiveTimeConst, 1.0f));
+                float baseTimeConst = -1.0f / std::log (releaseCoeff + 1e-30f);
+                float adaptiveTimeConst = baseTimeConst * adaptiveScale;
+                adaptiveReleaseCoeff = std::exp (-1.0f / std::max (adaptiveTimeConst, 1.0f));
 
-            // Blend adaptive with base release: 70% adaptive, 30% base
-            relCoeff = 0.3f * releaseCoeff + 0.7f * adaptiveReleaseCoeff;
+                // Blend adaptive with base release: 70% adaptive, 30% base
+                activeReleaseCoeff = 0.3f * releaseCoeff + 0.7f * adaptiveReleaseCoeff;
+            }
         }
+        const float relCoeff = activeReleaseCoeff;
 
         currentGR += (1.0f - relCoeff) * (targetGRdB - currentGR);
 
