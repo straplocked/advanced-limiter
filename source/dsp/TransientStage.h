@@ -35,6 +35,10 @@ public:
     void setLookahead (int delaySamples, int windowSamples);
     void setTransientPreserve (float amount); // 0-1
 
+    /** Rate the stage runs at (the core's, possibly oversampled, rate). Only
+        sets the transient detector's time constant; never allocates. */
+    void setSampleRate (double sampleRate);
+
     /** Process one sample: returns gain reduction in dB (<= 0) for the delayed
         sample. `detectSample` drives the gain computer (the input itself, or an
         external sidechain); `inputSample` is what gets delayed. */
@@ -54,6 +58,15 @@ private:
     int delay = 0;
     int window = 1;
     float transientPreserve = 0.0f;
+
+    // Transient detector for the preserve amount: crest factor of the detect
+    // signal (instantaneous level vs a 20 ms mean square). Sustained overshoot
+    // (a bass note: crest ~3 dB) gets the full gain reduction here; only real
+    // transients (crest >= kCrestHiDb) keep the style's transientPreserve.
+    static constexpr float kCrestLoDb = 3.5f;
+    static constexpr float kCrestHiDb = 6.0f;
+    float msCoeff = 0.999f;
+    float meanSquare = 0.0f;
     float delayedOut = 0.0f;
     int64_t counter = 0;    // index of the next input sample
 

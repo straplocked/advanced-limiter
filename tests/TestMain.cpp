@@ -24,9 +24,11 @@ int main (int argc, char** argv)
 
     juce::Array<juce::UnitTest*> selected;
     // Opt-in categories: "bench" (CPU benchmark), "screenshots" (documentation
-    // renders, see Screenshots.cpp; set ADVANCED_LIMITER_SHOT_DIR for the output)
+    // renders, see Screenshots.cpp; set ADVANCED_LIMITER_SHOT_DIR for the output),
+    // "styles" (bass THD of every style, StyleReport.cpp)
     const juce::String category = filter.equalsIgnoreCase ("bench")       ? "Benchmark"
                                 : filter.equalsIgnoreCase ("screenshots") ? "Screenshots"
+                                : filter.equalsIgnoreCase ("styles")      ? "StyleReport"
                                                                           : "AdvancedLimiter";
     for (auto* t : juce::UnitTest::getTestsInCategory (category))
         if (filter.isEmpty() || category != "AdvancedLimiter" || t->getName().containsIgnoreCase (filter))

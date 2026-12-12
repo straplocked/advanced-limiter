@@ -15,6 +15,7 @@ add_executable(AdvancedLimiterTests
     SurroundTests.cpp
     Benchmark.cpp
     Screenshots.cpp
+    StyleReport.cpp
 )
 
 target_compile_features(AdvancedLimiterTests PRIVATE cxx_std_20)

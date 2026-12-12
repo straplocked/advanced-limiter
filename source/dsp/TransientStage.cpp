@@ -13,8 +13,14 @@
 #include <cmath>
 #include <algorithm>
 
-void TransientStage::prepare (double /*sampleRate*/, int maxDelaySamples)
+void TransientStage::setSampleRate (double sampleRate)
 {
+    msCoeff = (float) std::exp (-1.0 / (0.020 * std::max (1.0, sampleRate)));
+}
+
+void TransientStage::prepare (double sampleRate, int maxDelaySamples)
+{
+    setSampleRate (sampleRate);
     size = std::max (2, maxDelaySamples + 2);
     delayLine.assign ((size_t) size, 0.0f);
     grLine.assign ((size_t) size, 0.0f);
@@ -31,6 +37,7 @@ void TransientStage::reset()
     std::fill (grLine.begin(), grLine.end(), 0.0f);
     counter = 0;
     delayedOut = 0.0f;
+    meanSquare = 0.0f;
     dqClear();
 }
 
@@ -96,9 +103,19 @@ float TransientStage::processSample (float inputSample, float detectSample, floa
 
     // Target GR (dB, <= 0); log only when over the ceiling
     const float absIn = std::abs (detectSample);
+    meanSquare = detectSample * detectSample + (meanSquare - detectSample * detectSample) * msCoeff;
     float target = 0.0f;
     if (absIn > ceilingLinear)
-        target = (ceilingDB - 20.0f * std::log10 (absIn)) * (1.0f - transientPreserve);
+    {
+        const float levelDb = 20.0f * std::log10 (absIn);
+        float preserve = transientPreserve;
+        if (preserve > 0.0f)
+        {
+            const float crestDb = levelDb - 10.0f * std::log10 (std::max (meanSquare, 1.0e-12f));
+            preserve *= std::clamp ((crestDb - kCrestLoDb) / (kCrestHiDb - kCrestLoDb), 0.0f, 1.0f);
+        }
+        target = (ceilingDB - levelDb) * (1.0f - preserve);
+    }
     grLine[slot] = target;
 
     // The delayed output is sample (t - delay); its window is [t - delay, t - delay + window - 1].

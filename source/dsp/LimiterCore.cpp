@@ -84,6 +84,8 @@ void LimiterCore::prepare (double sampleRate, int maxDelaySamples)
 void LimiterCore::setSampleRate (double sampleRate)
 {
     currentSampleRate = sampleRate;
+    for (auto& ts : transientStages)
+        ts.setSampleRate (sampleRate);
     for (auto& rs : releaseStages)
         rs.prepare (sampleRate);
     reset();

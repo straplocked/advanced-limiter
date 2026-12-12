@@ -64,7 +64,7 @@ Each of the 8 limiter styles is defined by a `LimiterStyleBehavior` struct:
 | `lookaheadScale` | Detection window as a fraction of the lookahead delay (values > 1 act as 1; the delay itself is never scaled) |
 | `attackScale` | Multiplier for user attack setting |
 | `releaseScale` | Multiplier for user release setting |
-| `transientPreserve` | 0-1, how much transient detail to preserve |
+| `transientPreserve` | 0-1, share of a *transient's* gain reduction the core leaves to the fast final stage. Gated by the crest factor of the detect signal (instantaneous level vs 20 ms mean square): none below 3.5 dB crest (sustained material such as a bass note gets the full core GR), the full amount from 6 dB up (drum attacks) |
 | `programDepRelease` | Enable program-dependent adaptive release |
 | `holdMs` | Hold time before release begins |
 | `clipAmount` | 0-1, soft-clip knee: identity below (1 - clipAmount) x ceiling, tanh saturation above |
