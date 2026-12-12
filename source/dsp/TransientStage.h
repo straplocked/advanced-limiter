@@ -35,8 +35,10 @@ public:
     void setLookahead (int delaySamples, int windowSamples);
     void setTransientPreserve (float amount); // 0-1
 
-    /** Process one sample: returns gain reduction in dB (<= 0) for the delayed sample. */
-    float processSample (float inputSample, float ceilingLinear, float ceilingDB);
+    /** Process one sample: returns gain reduction in dB (<= 0) for the delayed
+        sample. `detectSample` drives the gain computer (the input itself, or an
+        external sidechain); `inputSample` is what gets delayed. */
+    float processSample (float inputSample, float detectSample, float ceilingLinear, float ceilingDB);
 
     /** The input delayed by exactly getDelaySamples(), valid after processSample(). */
     float readDelayed() const { return delayedOut; }

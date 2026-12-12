@@ -40,8 +40,10 @@ public:
     void setCeiling (float ceilingDB);
 
     // Process a block of audio in-place. Returns per-channel GR in dB.
+    // detectData (optional, same layout) drives detection instead of the audio
+    // (external sidechain).
     void process (float** channelData, int numChannels, int numSamples,
-                  float& grOutL, float& grOutR);
+                  float& grOutL, float& grOutR, const float* const* detectData = nullptr);
 
     int getLatencySamples() const { return delay; }
 

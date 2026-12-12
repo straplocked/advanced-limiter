@@ -42,7 +42,9 @@ public:
     void prepare (double sampleRate, int maxBlockSize, int numChannels);
     void reset();
     void updateParameters (const LimiterParameters& params);
-    void process (juce::AudioBuffer<float>& buffer);
+    /** sidechain (optional): external key for detection, used when the
+        SC External parameter is on. Same number of samples as `buffer`. */
+    void process (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr);
 
     LevelMeterData& getMeterData() { return meterData; }
 
@@ -50,7 +52,7 @@ public:
     int getLatencySamples() const;
 
 private:
-    void processChunk (juce::AudioBuffer<float>& buffer);
+    void processChunk (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain, int scStart);
     void applyLatencySettings();
     int desiredLookaheadSamplesBase() const;
 
@@ -62,6 +64,8 @@ private:
     LimiterCore limiterCore;
     DCFilter dcFilter;
     Oversampler oversampler;
+    Oversampler scOversampler;                    // external sidechain path
+    juce::AudioBuffer<float> scWork;
     TruePeakLimiter truePeakLimiter;
     Dithering dithering;
 

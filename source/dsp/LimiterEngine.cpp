@@ -53,6 +53,9 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, int numChannel
     appliedOversample = std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex);
     appliedLookaheadBase = desiredLookaheadSamplesBase();
     oversampler.setFactor (appliedOversample);
+    scOversampler.prepare (sampleRate, currentBlockSize, 2);
+    scOversampler.setFactor (appliedOversample);
+    scWork.setSize (2, currentBlockSize);
 
     const int maxFactor = 1 << Oversampler::kMaxFactorIndex;
     const int maxLookaheadBase = (int) std::ceil (kMaxLookaheadMs * 0.001 * sampleRate) + 1;
@@ -95,6 +98,7 @@ void LimiterEngine::reset()
     limiterCore.reset();
     dcFilter.reset();
     oversampler.reset();
+    scOversampler.reset();
     truePeakLimiter.reset();
     dithering.reset();
     meterData.reset();
@@ -154,6 +158,7 @@ void LimiterEngine::applyLatencySettings()
     {
         appliedOversample = cachedParams.oversample;
         oversampler.setFactor (appliedOversample);
+        scOversampler.setFactor (appliedOversample);
         limiterCore.setSampleRate (oversampler.getUpsampledRate());   // clears the delay lines
     }
 
@@ -169,7 +174,7 @@ int LimiterEngine::getLatencySamples() const
     return appliedLookaheadBase + oversampler.getLatencySamples() + truePeakLimiter.getLatencySamples();
 }
 
-void LimiterEngine::process (juce::AudioBuffer<float>& buffer)
+void LimiterEngine::process (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain)
 {
     if (! prepared)
         return;
@@ -186,12 +191,12 @@ void LimiterEngine::process (juce::AudioBuffer<float>& buffer)
         const bool ramping = std::abs (cachedParams.outputLevel - smoothedCeilingDb) > 1e-4f;
         const int n = std::min (ramping ? std::min (kRampChunk, currentBlockSize) : currentBlockSize, total - start);
         juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), numCh, start, n);
-        processChunk (chunk);
+        processChunk (chunk, sidechain, start);
         start += n;
     }
 }
 
-void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
+void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain, int scStart)
 {
     juce::ScopedNoDenormals noDenormals;
 
@@ -254,7 +259,47 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
     if (cachedParams.dcFilter)
         dcFilter.process (const_cast<float**> (data), numChannels, numSamples);
 
+    // 3b. External sidechain key: same input gain, M/S matrix and oversampling
+    //     as the audio so the detector sees a comparable signal
+    const float* const* detect = nullptr;
+    const bool useSidechain = cachedParams.scExternal && sidechain != nullptr
+                              && sidechain->getNumChannels() > 0
+                              && sidechain->getNumSamples() >= scStart + numSamples;
+    if (useSidechain)
+    {
+        scWork.setSize (numChannels, numSamples, false, false, true);
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            const float* src = sidechain->getReadPointer (std::min (ch, sidechain->getNumChannels() - 1), scStart);
+            float* dst = scWork.getWritePointer (ch);
+            for (int i = 0; i < numSamples; ++i)
+                dst[i] = sanitise (src[i]) * smoothedInputGain;
+        }
+        if (encodeMS && numChannels == 2)
+        {
+            float* l = scWork.getWritePointer (0);
+            float* r = scWork.getWritePointer (1);
+            for (int i = 0; i < numSamples; ++i)
+            {
+                const float a = l[i], b = r[i];
+                l[i] = (a + b) * kScale;
+                r[i] = (a - b) * kScale;
+            }
+        }
+    }
+
     // 4. Oversampled lookahead limiter
+    float* scData[2] = { nullptr, nullptr };
+    if (useSidechain)
+    {
+        auto scBlock = scOversampler.upsample (scWork);
+        for (int ch = 0; ch < std::min ((int) scBlock.getNumChannels(), 2); ++ch)
+            scData[ch] = scBlock.getChannelPointer ((size_t) ch);
+        if (scData[1] == nullptr)
+            scData[1] = scData[0];
+        detect = scData;
+    }
+
     auto oversampledBlock = oversampler.upsample (buffer);
     const int osSamples = (int) oversampledBlock.getNumSamples();
     const int osChannels = std::min ((int) oversampledBlock.getNumChannels(), 2);
@@ -263,7 +308,7 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer)
         osData[ch] = oversampledBlock.getChannelPointer ((size_t) ch);
 
     float grL = 0.0f, grR = 0.0f;
-    limiterCore.process (osData, osChannels, osSamples, grL, grR);
+    limiterCore.process (osData, osChannels, osSamples, grL, grR, detect);
     oversampler.downsample (buffer);
 
     // 5. Mid/Side decode (sample-accurate switch)

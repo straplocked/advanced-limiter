@@ -145,6 +145,36 @@ public:
             expectWithinAbsoluteError (h.proc->getAPVTS().getParameter (ParamIDs::kRelease)->getValue(), 1.0f, 1e-6f);
         }
 
+        beginTest ("External sidechain drives the gain reduction");
+        {
+            auto runWithKey = [] (bool scOn)
+            {
+                Harness h (48000.0, 256);
+                auto layout = h.proc->getBusesLayout();
+                layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+                h.proc->setBusesLayout (layout);
+                h.set (ParamIDs::kSCExternal, scOn ? 1.0f : 0.0f);
+                h.prepare();
+                // main: quiet sine (no GR on its own); key: loud bursts
+                auto main = makeSine (48000.0, 500.0, 0.1, 48000);
+                juce::AudioBuffer<float> in (4, 48000);
+                in.clear();
+                for (int ch = 0; ch < 2; ++ch)
+                    in.copyFrom (ch, 0, main, ch, 0, 48000);
+                for (int i = 24000; i < 36000; ++i)
+                    for (int ch = 2; ch < 4; ++ch)
+                        in.setSample (ch, i, (i % 48) < 24 ? 3.0f : -3.0f);
+                auto out = h.run (in);
+                return std::make_pair (out.getMagnitude (0, 4800, 9600), out.getMagnitude (0, 30000, 4000));
+            };
+            auto [offBefore, offDuring] = runWithKey (false);
+            auto [onBefore, onDuring] = runWithKey (true);
+            expectWithinAbsoluteError (offDuring, offBefore, 1e-3f, "key must not act when SC External is off");
+            expectWithinAbsoluteError (onBefore, offBefore, 1e-3f);
+            logMessage ("   key burst: " + juce::String (toDb (onDuring / onBefore), 1) + " dB of gain reduction");
+            expectLessThan (toDb (onDuring / onBefore), -6.0, "key did not reduce the gain");
+        }
+
         beginTest ("Mono layout processes");
         {
             Harness h (48000.0, 512, 1);

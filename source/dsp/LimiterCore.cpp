@@ -103,7 +103,7 @@ void LimiterCore::setCeiling (float ceilingDB)
 }
 
 void LimiterCore::process (float** channelData, int numChannels, int numSamples,
-                            float& grOutL, float& grOutR)
+                            float& grOutL, float& grOutR, const float* const* detectData)
 {
     const int chCount = std::min (numChannels, 2);
     float peakGRL = 0.0f;
@@ -116,7 +116,11 @@ void LimiterCore::process (float** channelData, int numChannels, int numSamples,
     {
         float transientGR[2] = { 0.0f, 0.0f };
         for (int ch = 0; ch < chCount; ++ch)
-            transientGR[ch] = transientStages[(size_t) ch].processSample (channelData[ch][i], ceilingLinear, ceiling);
+        {
+            const float x = channelData[ch][i];
+            const float d = detectData != nullptr ? detectData[ch][i] : x;
+            transientGR[ch] = transientStages[(size_t) ch].processSample (x, d, ceilingLinear, ceiling);
+        }
 
         if (chCount == 1)
             transientGR[1] = transientGR[0];

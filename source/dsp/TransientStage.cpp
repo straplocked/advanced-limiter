@@ -87,7 +87,7 @@ void TransientStage::rebuildWindow()
         dqPush (grLine[(size_t) (i % size)], i);
 }
 
-float TransientStage::processSample (float inputSample, float ceilingLinear, float ceilingDB)
+float TransientStage::processSample (float inputSample, float detectSample, float ceilingLinear, float ceilingDB)
 {
     const int64_t t = counter;
     const size_t slot = (size_t) (t % size);
@@ -95,7 +95,7 @@ float TransientStage::processSample (float inputSample, float ceilingLinear, flo
     delayLine[slot] = inputSample;
 
     // Target GR (dB, <= 0); log only when over the ceiling
-    const float absIn = std::abs (inputSample);
+    const float absIn = std::abs (detectSample);
     float target = 0.0f;
     if (absIn > ceilingLinear)
         target = (ceilingDB - 20.0f * std::log10 (absIn)) * (1.0f - transientPreserve);

@@ -90,8 +90,6 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     auto params = paramAttachment.getCurrentParameters();
     limiterEngine.updateParameters (params);
 
-    // Note: the external sidechain bus is declared but not used for detection yet.
-
     // Process MIDI learn CC mappings
     midiLearnManager.processMidi (midiMessages);
 
@@ -99,7 +97,18 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // bus, `buffer` also carries its channels after the main ones, and the
     // engine is prepared for the main channel count only.
     auto mainBuffer = getBusBuffer (buffer, true, 0);
-    limiterEngine.process (mainBuffer);
+
+    // External sidechain (detection key) when the host enabled that bus
+    if (getBusCount (true) > 1 && getBus (true, 1)->isEnabled()
+        && getBus (true, 1)->getNumberOfChannels() > 0)
+    {
+        auto scBuffer = getBusBuffer (buffer, true, 1);
+        limiterEngine.process (mainBuffer, &scBuffer);
+    }
+    else
+    {
+        limiterEngine.process (mainBuffer);
+    }
 
     // Report latency changes (lookahead / oversampling). JUCE forwards this to
     // the host asynchronously; the value is also set in prepareToPlay().
