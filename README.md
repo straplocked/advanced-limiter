@@ -3,7 +3,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Build](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml/badge.svg)](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml)
 
-A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo channel linking, dithering with noise shaping, oversampling up to 32x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
+A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo channel linking, dithering with noise shaping, oversampling up to 16x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
 
 ![Advanced Limiter](docs/images/plugin-screenshot.png)
 
@@ -14,7 +14,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **Lookahead** up to 5 ms with automatic latency compensation
 - **Input Gain** vertical fader (-30 to +30 dB) and **Output Level / Ceiling** control (-30 to 0 dB)
 - **Stereo Channel Linking** -- independent Transient Link and Release Link (0-100%) for flexible stereo image control
-- **Oversampling** -- 1x, 2x, 4x, 8x, 16x, or 32x for reduced aliasing
+- **Oversampling** -- 1x, 2x, 4x, 8x or 16x (linear phase) for reduced aliasing
 - **Dithering** with target bit depth (16/18/20/22/24 bit) and 4 noise shaping modes (Off, Basic, Optimized, Weighted)
 - **DC Filter** -- 5 Hz high-pass to remove sub-sonic DC offset
 - **Loudness Metering** -- Momentary, Short-term, and Integrated LUFS with LRA (Loudness Range) per EBU R128
@@ -129,7 +129,7 @@ advanced-limiter/
     │   ├── TransientStage          Transient detection and linking
     │   ├── ReleaseStage            Release envelope with program-dependent mode
     │   ├── TruePeakLimiter         Inter-sample peak limiter
-    │   ├── Oversampler             Up to 32x oversampling
+    │   ├── Oversampler             Up to 16x oversampling
     │   ├── Dithering               Dither and noise shaping
     │   └── DCFilter, SVFFilter     Utility filters
     ├── metering/                   Level, loudness, and true peak metering

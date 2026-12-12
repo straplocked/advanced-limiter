@@ -18,7 +18,7 @@
 | `ReleaseStage.h/cpp` | Release envelope with optional program-dependent adaptive behavior. |
 | `TruePeakLimiter.h/cpp` | Post-oversampler true peak safety limiter. |
 | `TruePeakDetector.h` | 4x polyphase oversampled inter-sample peak detector. |
-| `Oversampler.h/cpp` | Wrapper around JUCE `dsp::Oversampling` (1x to 32x). |
+| `Oversampler.h/cpp` | Wrapper around JUCE `dsp::Oversampling` (1x to 16x, linear-phase, integer latency). |
 | `Dithering.h/cpp` | TPDF dither with 4 noise shaping modes and configurable target bit depth. |
 | `DCFilter.h` | Simple 5 Hz first-order high-pass filter. |
 | `SVFFilter.h/cpp` | Cytomic TPT state-variable filter. |

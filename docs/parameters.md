@@ -61,8 +61,8 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 |-------|------|-------------|
 | 0 | Off | No noise shaping |
 | 1 | Basic | First-order noise shaping |
-| 2 | Optimized | Psychoacoustically optimized |
-| 3 | Weighted | Ear-weighted noise shaping |
+| 2 | Optimized | 3-tap E-weighted (Wannamaker) |
+| 3 | Weighted | 5-tap E-weighted (Wannamaker) |
 
 ### Oversample (`oversample`)
 
@@ -73,7 +73,6 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | 2 | 4x |
 | 3 | 8x |
 | 4 | 16x |
-| 5 | 32x |
 
 ### Display Mode (`display_mode`)
 

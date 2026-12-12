@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 32x oversampling. Licensed GPL-3.0-or-later.
+Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 16x oversampling. Licensed GPL-3.0-or-later.
 
 ## Build Commands
 
@@ -22,8 +22,10 @@ sudo apt-get install libasound2-dev libfreetype6-dev libfontconfig1-dev libx11-d
 cmake -B build -G "Visual Studio 17 2022"
 cmake --build build --config Release
 
-# With tests (no test suite exists yet)
+# With tests (JUCE UnitTest suite in tests/)
 cmake -B build -DADVANCED_LIMITER_BUILD_TESTS=ON
+cmake --build build --target AdvancedLimiterTests
+build/tests/AdvancedLimiterTests            # all tests; pass a name filter, e.g. "loudness"
 ```
 
 Build output goes to `build/AdvancedLimiter_artefacts/{Standalone,VST3,AU}/`. On macOS, plugins auto-install to `~/Library/Audio/Plug-Ins/`.
@@ -45,15 +47,16 @@ Standalone, VST3 (all platforms), AU (macOS), CLAP (optional submodule), AAX (op
 
 **DSP signal flow:**
 ```
-Input → Gain → DC Filter → Oversample↑ → LimiterCore (per-channel) → Oversample↓ → TruePeakLimiter → Dither → Output Level → Metering
+Input → Gain → [M/S] → DC Filter → Oversample↑ → LimiterCore → Oversample↓ → [M/S decode] → TruePeakLimiter (final brickwall, base rate) → Metering → Delta/Unity → Dither → Bypass crossfade
 ```
 
 **Key DSP classes** (`source/dsp/`):
 - `LimiterEngine` — top-level orchestrator
 - `LimiterCore` — per-channel limiter (TransientStage + ReleaseStage)
 - `LimiterStyle` — 8 table-driven style behaviors
-- `TruePeakLimiter/TruePeakDetector` — inter-sample peak safety
-- `Oversampler` — 1x–32x polyphase wrapper
+- `TruePeakLimiter` — final brickwall stage (8x true-peak or sample-peak), constant latency
+- `TruePeakDetector` — ITU-R BS.1770-4 4x detector (metering)
+- `Oversampler` — 1x–16x linear-phase wrapper (integer latency, preallocated)
 
 **UI layout** (`source/ui/`):
 - `HeaderToolbar` (40px) — title, undo/redo, A/B, presets, delta
@@ -126,7 +129,7 @@ void process( juce::AudioBuffer<float>& buffer );
 
 ## CI/CD
 
-GitHub Actions (`.github/workflows/build.yml`): builds on macOS-15, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. No automated tests yet.
+GitHub Actions (`.github/workflows/build.yml`): builds on macOS-15, Windows-latest, Ubuntu-latest on push/PR to master and manual dispatch. CI does not build or run the test suite yet; run it locally (see Build Commands). Every DSP fix should come with a test in `tests/`.
 
 ## Dependencies
 

@@ -3,39 +3,41 @@
 ## Signal Flow
 
 ```
-Input Buffer
+Input Buffer (NaN/Inf -> 0)
   │
-  ├── Input Gain
+  ├── Input Gain (smoothed) ──────────────► dry copy (pre gain: bypass, post gain: delta)
+  │
+  ├── Mid/Side encode (optional)
   │
   ├── DC Filter (optional, 5 Hz HPF)
   │
-  ├── Oversampler (upsample 1x-32x)
+  ├── Oversampler up (1x-16x, linear-phase FIR, integer latency)
   │     │
-  │     ├── LimiterCore (per channel)
-  │     │     ├── Lookahead delay line
-  │     │     ├── Peak detection
-  │     │     ├── TransientStage (fast attack envelope)
-  │     │     ├── ReleaseStage (release envelope, optional program-dependent)
-  │     │     └── Gain application
-  │     │
-  │     ├── Channel linking (Transient Link + Release Link)
-  │     │
-  │     └── Style behavior modifiers
+  │     └── LimiterCore (per channel, linked)
+  │           ├── TransientStage: lookahead delay + sliding-window minimum
+  │           ├── ReleaseStage: attack / hold / release (optional program-dependent)
+  │           ├── Channel linking (Transient Link + Release Link)
+  │           └── Style soft clip (identity below the knee)
   │
-  ├── Oversampler (downsample)
+  ├── Oversampler down
   │
-  ├── True Peak Limiter (post-oversampler safety net)
+  ├── Mid/Side decode (switches sample-accurately after the processing delay)
   │
-  ├── Dithering (optional, with noise shaping)
+  ├── TruePeakLimiter: final brickwall stage at the base rate, in L/R
+  │     (8x true-peak or sample-peak detection, constant latency)
   │
-  ├── Output Level (ceiling)
+  ├── Metering (input/output/GR, true peak, EBU R128 loudness, LRA)
   │
-  └── Metering
-        ├── LevelMeterData (input/output/GR per channel)
-        ├── TruePeakMeter (4x oversampled ISP detection)
-        ├── LoudnessMeter (EBU R128 momentary/short-term/integrated)
-        └── LoudnessRangeMeter (LRA calculation)
+  ├── Delta / Audition, Unity Gain (monitoring, smoothed)
+  │
+  ├── Dither (optional, noise shaping, never over the ceiling)
+  │
+  └── Bypass crossfade to the latency-aligned dry signal
 ```
+
+Latency = lookahead + oversampler + final stage, all in base-rate samples.
+It is reported in `prepareToPlay` and whenever Lookahead or Oversampling
+changes. Styles and True Peak on/off never change the latency.
 
 ## Core Algorithms
 
@@ -59,30 +61,48 @@ Each of the 8 limiter styles is defined by a `LimiterStyleBehavior` struct:
 
 | Field | Description |
 |-------|-------------|
-| `lookaheadScale` | Multiplier for user lookahead setting |
+| `lookaheadScale` | Detection window as a fraction of the lookahead delay (values > 1 act as 1; the delay itself is never scaled) |
 | `attackScale` | Multiplier for user attack setting |
 | `releaseScale` | Multiplier for user release setting |
 | `transientPreserve` | 0-1, how much transient detail to preserve |
 | `programDepRelease` | Enable program-dependent adaptive release |
 | `holdMs` | Hold time before release begins |
-| `clipAmount` | 0-1, amount of hard clipping to apply |
+| `clipAmount` | 0-1, soft-clip knee: identity below (1 - clipAmount) x ceiling, tanh saturation above |
 
 ### True Peak Detection
 
-The `TruePeakDetector` uses 4x polyphase upsampling to detect inter-sample peaks that exceed 0 dBFS. This is critical for broadcast-compliant limiting (EBU R128, ITU-R BS.1770).
+`TruePeakDetector` is the ITU-R BS.1770-4 Annex 2 4x interpolator (48 taps) and
+drives the true-peak meter.
 
-The `TruePeakLimiter` is a post-oversampler safety net that catches any remaining peaks after the main limiter.
+`TruePeakLimiter` is the final brickwall stage. It runs at the base sample rate
+after downsampling and M/S decoding, so it limits exactly what leaves the plugin:
+
+- Detection: 8x polyphase Kaiser-windowed sinc (64 taps per phase, flat to
+  0.47 fs within 0.01 dB) with parabolic refinement, and never below a BS.1770-4
+  reading. Sample-peak mode uses |x| with the same latency.
+- Gain: stereo-linked sliding-window minimum over attack + guard samples,
+  10 ms one-pole release, then a 0.5 ms moving average. The signal is delayed so
+  every sample and its +-4 neighbours already carry the gain they need.
+- Verified offline (tests/TruePeakTests.cpp) against an independent 8x
+  reference: the ceiling holds within 0.1 dB on inter-sample-peak torture signals
+  for every style, at 1x and 4x, L/R and M/S. Known limit: styles with a soft
+  clipper at 1x can create aliased content above 0.47 fs that reads up to
+  ~0.15 dB over on the strict reference (a BS.1770 meter still reads under the
+  ceiling); use 2x or more oversampling with those styles.
 
 ### Dithering
 
 The `Dithering` class supports:
 
 - **TPDF dither**: Triangular probability density function noise
-- **Noise shaping**: 4 modes (Off, Basic, Optimized, Weighted) that reshape dither noise to be less audible by pushing it into less-sensitive frequency ranges
+- **Noise shaping**: error feedback with the dither inside the loop, NTF(z) = 1 - H(z):
+  Basic (first order), Optimized (Wannamaker 3-tap E-weighted), Weighted
+  (Wannamaker 5-tap E-weighted). The E-weighted sets are 44.1 kHz designs.
+- Dither is the last processing step and is limited to the ceiling (rounded down to the grid).
 
 ### Oversampling
 
-The `Oversampler` wraps JUCE's `dsp::Oversampling` with up to 32x oversampling using half-band polyphase IIR filters. Higher oversampling reduces aliasing from the nonlinear limiting process.
+The `Oversampler` wraps JUCE's `dsp::Oversampling` with up to 16x oversampling (JUCE's maximum) using linear-phase FIR equiripple half-band stages with integer latency, so the plugin latency is exact. All factors are built in `prepare()`; switching never allocates. Higher oversampling reduces aliasing from the nonlinear limiting process.
 
 ## Metering
 
@@ -98,12 +118,14 @@ Data is transferred to the UI via a lock-free `TripleBuffer`.
 
 ### Loudness Metering
 
-`LoudnessMeter` implements EBU R128 / ITU-R BS.1770:
-- **Momentary**: 400 ms sliding window
-- **Short-term**: 3 s sliding window
-- **Integrated**: Gated measurement over entire duration
-
-`LoudnessRangeMeter` computes the LRA (Loudness Range) statistic.
+`LoudnessMeter` implements EBU R128 / ITU-R BS.1770-4:
+- K-weighting designed from the BS.1770 analog prototype for the actual sample rate
+- Energy accumulated in exact 100 ms sub-blocks (independent of the host block size)
+- **Momentary**: 400 ms, **Short-term**: 3 s, updated every 100 ms
+- **Integrated**: 400 ms blocks with 75 % overlap, -70 LUFS absolute and -10 LU relative gates, 0.01 LU histogram (constant memory)
+- **LRA** (`LoudnessRangeMeter`): EBU Tech 3342, short-term values every 100 ms, -20 LU relative gate, 10th-95th percentile
+- Mono is measured as dual mono
+- Verified against EBU Tech 3341 cases 1-4 and Tech 3342 cases 1-4 (tests/LoudnessTests.cpp)
 
 ## Filters
 
