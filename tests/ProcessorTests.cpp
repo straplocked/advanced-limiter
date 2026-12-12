@@ -132,6 +132,19 @@ public:
             expect (allFinite (out), "non-finite output after a NaN/Inf input sample");
         }
 
+        beginTest ("MIDI CC mapped to a parameter drives it from the audio thread");
+        {
+            Harness h (48000.0, 256);
+            h.prepare();
+            h.proc->getMIDILearnManager().assignCC (20, ParamIDs::kRelease);
+            juce::AudioBuffer<float> buf (2, 256);
+            buf.clear();
+            juce::MidiBuffer midi;
+            midi.addEvent (juce::MidiMessage::controllerEvent (1, 20, 127), 0);
+            h.proc->processBlock (buf, midi);
+            expectWithinAbsoluteError (h.proc->getAPVTS().getParameter (ParamIDs::kRelease)->getValue(), 1.0f, 1e-6f);
+        }
+
         beginTest ("Mono layout processes");
         {
             Harness h (48000.0, 512, 1);
