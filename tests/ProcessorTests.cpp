@@ -94,6 +94,26 @@ public:
                               pa[i]->getName (64) + " not restored");
         }
 
+        beginTest ("Loading a user preset keeps the monitoring state (bypass/delta/audition)");
+        {
+            Harness h;
+            auto& pm = h.proc->getPresetManager();
+            h.set (ParamIDs::kBypass, 1.0f);
+            h.set (ParamIDs::kDelta, 1.0f);
+            h.set (ParamIDs::kOutputLevel, -3.0f);
+            const juce::String name = "zz_overnight_test_preset_" + juce::String (juce::Random::getSystemRandom().nextInt (1 << 20));
+            expect (pm.saveCurrentAsPreset (name));
+            const int idx = pm.getCurrentPresetIndex();
+            h.set (ParamIDs::kBypass, 0.0f);
+            h.set (ParamIDs::kDelta, 0.0f);
+            h.set (ParamIDs::kOutputLevel, -1.0f);
+            pm.applyPreset (idx);
+            expectWithinAbsoluteError (h.get (ParamIDs::kOutputLevel), -3.0f, 0.01f, "preset not applied");
+            expectEquals (h.get (ParamIDs::kBypass), 0.0f, "preset load bypassed the plugin");
+            expectEquals (h.get (ParamIDs::kDelta), 0.0f, "preset load enabled delta");
+            pm.deleteUserPreset (pm.getCurrentPresetIndex());
+        }
+
         beginTest ("Robust to block sizes larger than prepared, 1-sample blocks, rate changes");
         {
             Harness h (44100.0, 256);
