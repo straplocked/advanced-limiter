@@ -12,6 +12,7 @@
 #include "LoudnessPanel.h"
 #include "../../parameters/ParameterIDs.h"
 #include <cmath>
+#include <pfs_core/pfs_core.h>
 
 LoudnessPanel::LoudnessPanel (LevelMeterData& md)
     : meterData (md)
@@ -136,19 +137,19 @@ void LoudnessPanel::paint (juce::Graphics& g)
     auto drawLoudnessValue = [&] (const juce::String& label, float value,
                                    const juce::Colour& labelColour, bool isLUFS)
     {
-        g.setFont (Fonts::getBody (10.0f));
+        g.setFont (pfs::Fonts::getBody (10.0f));
         g.setColour (labelColour);
         g.drawText (label, xPos, 0.0f, 22.0f, textH, juce::Justification::centredLeft);
         xPos += 22.0f;
 
-        g.setFont (Fonts::getBold (11.0f));
+        g.setFont (pfs::Fonts::getBold (11.0f));
         g.setColour (ColourPalette::textBright());
 
         juce::String valStr;
         if (value <= -99.0f)
             valStr = "---";
         else
-            valStr = juce::String (value, 1) + (isLUFS ? "" : " LU");
+            valStr = pfs::ValueText::fixed (value, 1) + (isLUFS ? "" : " LU");
 
         g.drawText (valStr, xPos, 0.0f, 55.0f, textH, juce::Justification::centredLeft);
         xPos += 62.0f;
@@ -159,14 +160,14 @@ void LoudnessPanel::paint (juce::Graphics& g)
     drawLoudnessValue ("I:", integrated, ColourPalette::gainReduction(), true);
 
     // LRA
-    g.setFont (Fonts::getBody (10.0f));
+    g.setFont (pfs::Fonts::getBody (10.0f));
     g.setColour (ColourPalette::axisText());
     g.drawText ("LRA:", xPos, 0.0f, 33.0f, textH, juce::Justification::centredLeft);
     xPos += 33.0f;
 
-    g.setFont (Fonts::getBold (11.0f));
+    g.setFont (pfs::Fonts::getBold (11.0f));
     g.setColour (ColourPalette::textBright());
-    juce::String lraStr = (lra > 0.01f) ? juce::String (lra, 1) : "---";
+    juce::String lraStr = (lra > 0.01f) ? pfs::ValueText::fixed (lra, 1) : "---";
     g.drawText (lraStr, xPos, 0.0f, 44.0f, textH, juce::Justification::centredLeft);
     xPos += 51.0f;
 
@@ -178,37 +179,37 @@ void LoudnessPanel::paint (juce::Graphics& g)
         xPos += 8.0f;
 
         // "GR:" label
-        g.setFont (Fonts::getBody (10.0f));
+        g.setFont (pfs::Fonts::getBody (10.0f));
         g.setColour (ColourPalette::gainReduction());
         g.drawText ("GR:", xPos, 0.0f, 24.0f, textH, juce::Justification::centredLeft);
         xPos += 24.0f;
 
         // Average GR value
-        g.setFont (Fonts::getBold (11.0f));
+        g.setFont (pfs::Fonts::getBold (11.0f));
         g.setColour (ColourPalette::textBright());
         juce::String avgStr = (avgGR < -0.05f)
-            ? juce::String (avgGR, 1)
+            ? pfs::ValueText::fixed (avgGR, 1)
             : "0.0";
         g.drawText (avgStr, xPos, 0.0f, 38.0f, textH, juce::Justification::centredLeft);
         xPos += 38.0f;
 
         // "pk" label
-        g.setFont (Fonts::getBody (9.0f));
+        g.setFont (pfs::Fonts::getBody (9.0f));
         g.setColour (ColourPalette::grPeakLabel());
         g.drawText ("pk", xPos, 0.0f, 16.0f, textH, juce::Justification::centredLeft);
         xPos += 16.0f;
 
         // Peak GR value
-        g.setFont (Fonts::getBold (11.0f));
+        g.setFont (pfs::Fonts::getBold (11.0f));
         g.setColour (ColourPalette::textBright());
         juce::String pkStr = (peakGR < -0.05f)
-            ? juce::String (peakGR, 1)
+            ? pfs::ValueText::fixed (peakGR, 1)
             : "0.0";
         g.drawText (pkStr, xPos, 0.0f, 38.0f, textH, juce::Justification::centredLeft);
         xPos += 42.0f;
 
         // Clip counter
-        g.setFont (Fonts::getBody (10.0f));
+        g.setFont (pfs::Fonts::getBody (10.0f));
         g.setColour (clipCount > 0 ? ColourPalette::meterRed() : ColourPalette::axisText());
         juce::String clipStr = "Clip:" + juce::String (clipCount);
         g.drawText (clipStr, xPos, 0.0f, 60.0f, textH, juce::Justification::centredLeft);
@@ -217,14 +218,14 @@ void LoudnessPanel::paint (juce::Graphics& g)
 
     // True-peak maximum since the last reset (BS.1770-4 meter, both channels)
     {
-        g.setFont (Fonts::getBody (10.0f));
+        g.setFont (pfs::Fonts::getBody (10.0f));
         g.setColour (ColourPalette::truePeakMarker());
         g.drawText ("TP:", xPos, 0.0f, 20.0f, textH, juce::Justification::centredLeft);
         xPos += 20.0f;
 
-        g.setFont (Fonts::getBold (11.0f));
+        g.setFont (pfs::Fonts::getBold (11.0f));
         g.setColour (truePeakMax > ceilingDb + 0.05f ? ColourPalette::meterRed() : ColourPalette::textBright());
-        g.drawText (truePeakMax > -99.0f ? juce::String (truePeakMax, 1) : juce::String ("---"),
+        g.drawText (truePeakMax > -99.0f ? pfs::ValueText::fixed (truePeakMax, 1) : juce::String ("---"),
                     xPos, 0.0f, 40.0f, textH, juce::Justification::centredLeft);
         xPos += 44.0f;
     }
@@ -247,7 +248,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
         g.drawRoundedRectangle (targetArea.reduced (0.5f), 3.0f, 0.75f);
 
         const bool specWarning = LoudnessTargets::ceilingExceedsSpec (loudnessTarget, ceilingDb);
-        g.setFont (Fonts::getBody (9.5f));
+        g.setFont (pfs::Fonts::getBody (9.5f));
         g.setColour (specWarning ? ColourPalette::grPeakLabel() : ColourPalette::loudnessTarget());
         const juce::String label = active ? juce::String (preset.lufs, 0) + " " + preset.shortName
                                           : juce::String ("Target: Off");
@@ -298,8 +299,8 @@ void LoudnessPanel::paint (juce::Graphics& g)
             juce::String gainStr ("---");
             if (est.valid)
                 gainStr = juce::String (est.atLeast ? ">=" : "") + (est.gainDb >= 0.0f ? "+" : "")
-                          + juce::String (est.gainDb, 1) + " dB";
-            g.setFont (Fonts::getBold (10.5f));
+                          + pfs::ValueText::fixed (est.gainDb, 1) + " dB";
+            g.setFont (pfs::Fonts::getBold (10.5f));
             g.setColour (est.valid ? statusColour : ColourPalette::axisText());
             g.drawFittedText (gainStr, juce::Rectangle<float> (xPos, 0.0f, std::max (0.0f, right - xPos), textH).toNearestInt(),
                               juce::Justification::centredLeft, 1, 0.8f);

@@ -8,18 +8,9 @@
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  */
-
 #pragma once
 
-enum class FilterType
-{
-    Bell = 0,
-    LowShelf,
-    HighShelf,
-    HighPass,
-    LowPass,
-    Notch,
-    BandPass,
-    TiltShelf,
-    FlatTilt
-};
+#include <pfs_core/pfs_core.h>
+
+// Shared with the other Advanced plugins (pfs-core).
+using FilterType = pfs::FilterType;

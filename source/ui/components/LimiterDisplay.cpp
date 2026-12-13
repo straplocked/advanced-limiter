@@ -13,6 +13,7 @@
 #include "../../utils/Constants.h"
 #include <cmath>
 #include <algorithm>
+#include <pfs_core/pfs_core.h>
 
 LimiterDisplay::LimiterDisplay (LevelMeterData& md)
     : meterData (md)
@@ -94,7 +95,7 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
     float topDB = 0.0f;
     float bottomDB = -scaleRange;
 
-    g.setFont (Fonts::getBody (9.0f));
+    g.setFont (pfs::Fonts::getBody (9.0f));
 
     // Draw horizontal lines at every 6 dB (or 3 dB for small scales)
     float stepDB = (scaleRange <= 16.0f) ? 3.0f : 6.0f;
@@ -111,7 +112,14 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
         // Label on left side (in margin)
         g.setColour (ColourPalette::axisText());
         juce::String label = (db == 0.0f) ? "0" : juce::String ((int) db);
-        g.drawText (label, area.getX() - 38.0f, y - 7.0f, 33.0f, 13.0f,
+        // The loudness bar overlays the bottom kLoudnessPanelHeight px of the
+        // graph, so a grid line there is hidden: skip its label (it used to
+        // show a half-covered "-30"). Keep the top "0" inside the graph.
+        const float visibleBottom = area.getBottom() - (float) Constants::kLoudnessPanelHeight;
+        if (y > visibleBottom - 4.0f)
+            continue;
+        const float labelY = juce::jlimit (area.getY(), visibleBottom - 15.0f, y - 7.0f);
+        g.drawText (label, area.getX() - 38.0f, labelY, 33.0f, 14.0f,
                     juce::Justification::centredRight);
     }
 
@@ -230,8 +238,8 @@ void LimiterDisplay::drawGRPeakLabels (juce::Graphics& g, juce::Rectangle<float>
     float y = area.getBottom() - normalized * area.getHeight();
 
     // Draw GR peak value label
-    juce::String grText = juce::String (peakGR, 1) + " dB";
-    g.setFont (Fonts::getBold (10.0f));
+    juce::String grText = pfs::ValueText::fixed (peakGR, 1) + " dB";
+    g.setFont (pfs::Fonts::getBold (10.0f));
     g.setColour (ColourPalette::grPeakLabel());
 
     float labelW = 55.0f;

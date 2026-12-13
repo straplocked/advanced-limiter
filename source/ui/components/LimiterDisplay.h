@@ -15,7 +15,7 @@
 #include "../../metering/LevelMeterData.h"
 #include "../../metering/ScrollingLevelHistory.h"
 #include "../LookAndFeel/ColourPalette.h"
-#include "../LookAndFeel/Fonts.h"
+#include <pfs_core/pfs_core.h>
 
 class LimiterDisplay : public juce::Component,
                        public juce::Timer

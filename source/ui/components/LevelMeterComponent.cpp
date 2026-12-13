@@ -13,6 +13,7 @@
 #include "../../utils/Constants.h"
 #include <cmath>
 #include <algorithm>
+#include <pfs_core/pfs_core.h>
 
 LevelMeterComponent::LevelMeterComponent (LevelMeterData& md)
     : meterData (md)
@@ -136,7 +137,7 @@ void LevelMeterComponent::paint (juce::Graphics& g)
     drawMeterBar (g, grArea, smoothGR, smoothGR, true);
 
     // Labels
-    g.setFont (Fonts::getBody (9.0f));
+    g.setFont (pfs::Fonts::getBody (9.0f));
     g.setColour (ColourPalette::axisText());
 
     float labelY = bounds.getY() + 1.0f;
@@ -149,7 +150,7 @@ void LevelMeterComponent::paint (juce::Graphics& g)
     float scaleRange = getScaleRange();
     float topDB = 6.0f;
     float stepDB = (scaleRange <= 16.0f) ? 3.0f : 6.0f;
-    g.setFont (Fonts::getBody (8.0f));
+    g.setFont (pfs::Fonts::getBody (8.0f));
 
     for (float db = topDB; db >= topDB - scaleRange; db -= stepDB)
     {
@@ -165,9 +166,9 @@ void LevelMeterComponent::paint (juce::Graphics& g)
 
     // Bottom value readout
     float readoutY = meterArea.getBottom() + 1.0f;
-    g.setFont (Fonts::getBody (9.0f));
+    g.setFont (pfs::Fonts::getBody (9.0f));
     g.setColour (ColourPalette::gainReduction());
-    juce::String grText = (smoothGR < -0.1f) ? juce::String (smoothGR, 1) : "0.0";
+    juce::String grText = (smoothGR < -0.1f) ? pfs::ValueText::fixed (smoothGR, 1) : "0.0";
     g.drawText (grText, bounds.getX(), readoutY, bounds.getWidth(), labelHeight,
                 juce::Justification::centred);
 

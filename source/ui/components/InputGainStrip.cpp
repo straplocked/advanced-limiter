@@ -9,8 +9,10 @@
  * (at your option) any later version.
  */
 
+#include <cmath>
 #include "InputGainStrip.h"
 #include "../../parameters/ParameterIDs.h"
+#include <pfs_core/pfs_core.h>
 
 InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -22,12 +24,12 @@ InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
 
     gainLabel.setText ("GAIN", juce::dontSendNotification);
     gainLabel.setJustificationType (juce::Justification::centred);
-    gainLabel.setFont (Fonts::getBody (9.0f));
+    gainLabel.setFont (pfs::Fonts::getBody (9.0f));
     gainLabel.setColour (juce::Label::textColourId, ColourPalette::textDim());
     addAndMakeVisible (gainLabel);
 
     gainValue.setJustificationType (juce::Justification::centred);
-    gainValue.setFont (Fonts::getBody (9.0f));
+    gainValue.setFont (pfs::Fonts::getMono (9.0f));
     gainValue.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (gainValue);
 
@@ -44,12 +46,15 @@ InputGainStrip::~InputGainStrip()
 
 void InputGainStrip::updateValueLabel()
 {
-    float val = (float) gainSlider.getValue();
+    // Round first so tiny negative values do not print as "-0.0".
+    float val = std::round ((float) gainSlider.getValue() * 10.0f) / 10.0f;
+    if (val == 0.0f)
+        val = 0.0f;
     juce::String text;
     if (val > 0.0f)
-        text = "+" + juce::String (val, 1);
+        text = "+" + pfs::ValueText::fixed (val, 1);
     else
-        text = juce::String (val, 1);
+        text = pfs::ValueText::fixed (val, 1);
     gainValue.setText (text, juce::dontSendNotification);
 }
 
