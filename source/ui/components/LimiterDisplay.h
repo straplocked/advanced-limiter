@@ -41,6 +41,16 @@ private:
     float getScaleRange() const;
     void drawGrid (juce::Graphics& g, juce::Rectangle<float> area);
     void drawScrollingData (juce::Graphics& g, juce::Rectangle<float> area);
+    void drawColumns (juce::Graphics& g, juce::Rectangle<float> area, int firstPx, int numPx) const;
+    int getDecimation() const;
+
+    // The scrolling graph is cached in an image at the screen's pixel scale.
+    // Each frame shifts it left by the columns that arrived and draws only
+    // those, instead of re-drawing ~800 columns (up to 4 fills each).
+    juce::Image scrollCache;
+    float scrollCacheScale = 0.0f;
+    int pendingPoints = 0;          // history points not yet drawn into the cache
+    bool scrollCacheValid = false;
     void drawGRPeakLabels (juce::Graphics& g, juce::Rectangle<float> area);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LimiterDisplay)

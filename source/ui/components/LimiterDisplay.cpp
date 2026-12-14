@@ -41,13 +41,25 @@ void LimiterDisplay::timerCallback()
         pt.outputLevel = std::max (frame.outputL, frame.outputR);
         pt.gainReduction = std::min (frame.grL, frame.grR);
         history.push (pt);
+        ++pendingPoints;
 
         repaint();
     }
 }
 
-void LimiterDisplay::setDisplayMode (int mode) { displayMode = mode; }
-void LimiterDisplay::setMeterScale (int scale) { meterScale = scale; }
+void LimiterDisplay::setDisplayMode (int mode)
+{
+    if (mode != displayMode)
+        scrollCacheValid = false;
+    displayMode = mode;
+}
+
+void LimiterDisplay::setMeterScale (int scale)
+{
+    if (scale != meterScale)
+        scrollCacheValid = false;
+    meterScale = scale;
+}
 
 float LimiterDisplay::getScaleRange() const
 {
@@ -129,28 +141,80 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
     g.drawLine (area.getX(), zeroY, area.getRight(), zeroY, 1.0f);
 }
 
+int LimiterDisplay::getDecimation() const
+{
+    switch (displayMode)
+    {
+        case 0: return 4;  // SlowDown
+        case 2: return 2;  // Slow
+        default: return 1; // Fast, Infinite
+    }
+}
+
 void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float> area)
+{
+    const float scale = (float) g.getInternalContext().getPhysicalPixelScaleFactor();
+    const int w = juce::roundToInt (area.getWidth() * scale);
+    const int h = juce::roundToInt (area.getHeight() * scale);
+    if (w <= 0 || h <= 0)
+        return;
+
+    const int decimation = getDecimation();
+    const auto local = juce::Rectangle<float> (0.0f, 0.0f, area.getWidth(), area.getHeight());
+
+    if (! scrollCache.isValid() || scrollCache.getWidth() != w || scrollCache.getHeight() != h
+        || std::abs (scrollCacheScale - scale) > 1.0e-4f)
+    {
+        scrollCache = juce::Image (juce::Image::ARGB, w, h, true);
+        scrollCacheScale = scale;
+        scrollCacheValid = false;
+    }
+
+    if (! scrollCacheValid)
+    {
+        // Full redraw (first frame, resize, scale or mode change).
+        scrollCache.clear (scrollCache.getBounds());
+        juce::Graphics ig (scrollCache);
+        ig.addTransform (juce::AffineTransform::scale (scale));
+        drawColumns (ig, local, 0, (int) local.getWidth());
+        pendingPoints %= decimation;
+        scrollCacheValid = true;
+    }
+    else if (pendingPoints >= decimation)
+    {
+        // Scroll by whole columns: one column per `decimation` history points.
+        const int newColumns = pendingPoints / decimation;
+        pendingPoints -= newColumns * decimation;
+        const int shiftPx = juce::roundToInt ((float) newColumns * scale);
+
+        if (newColumns >= (int) local.getWidth() || shiftPx >= w)
+        {
+            scrollCacheValid = false;
+            drawScrollingData (g, area);
+            return;
+        }
+
+        scrollCache.moveImageSection (0, 0, shiftPx, 0, w - shiftPx, h);
+        scrollCache.clear ({ w - shiftPx, 0, shiftPx, h });
+
+        juce::Graphics ig (scrollCache);
+        ig.addTransform (juce::AffineTransform::scale (scale));
+        ig.reduceClipRegion (juce::Rectangle<float> (local.getRight() - (float) newColumns, 0.0f,
+                                                     (float) newColumns, local.getHeight()).getSmallestIntegerContainer());
+        drawColumns (ig, local, 0, newColumns);
+    }
+
+    g.drawImage (scrollCache, area, juce::RectanglePlacement::stretchToFit);
+}
+
+void LimiterDisplay::drawColumns (juce::Graphics& g, juce::Rectangle<float> area, int firstPx, int numPx) const
 {
     float scaleRange = getScaleRange();
     float topDB = 0.0f;
     float bottomDB = -scaleRange;
 
-    int pointsToShow = juce::jmin (history.getSize(), (int) area.getWidth());
-    if (pointsToShow <= 0)
-        return;
-
-    // Decimation factor based on display mode
-    int decimation = 1;
-    switch (displayMode)
-    {
-        case 0: decimation = 4; break;  // SlowDown
-        case 1: decimation = 1; break;  // Fast
-        case 2: decimation = 2; break;  // Slow
-        case 3: decimation = 1; break;  // Infinite (no decay)
-        default: break;
-    }
-
-    float pixelWidth = 1.0f;
+    const int decimation = getDecimation();
+    const int lastPx = juce::jmin (firstPx + numPx, (int) area.getWidth());
 
     auto dbToY = [&] (float db) -> float
     {
@@ -159,8 +223,11 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
         return area.getBottom() - normalized * area.getHeight();
     };
 
+    const float zeroY = dbToY (0.0f);
+    const float pixelWidth = 1.0f;
+
     // Draw from right to left
-    for (int px = 0; px < pointsToShow; ++px)
+    for (int px = firstPx; px < lastPx; ++px)
     {
         int histIdx = px * decimation;
         if (histIdx >= history.getSize())
@@ -171,8 +238,6 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
 
         if (x < area.getX())
             break;
-
-        float zeroY = dbToY (0.0f);
 
         // Input level: green fill from bottom upward
         if (pt.inputLevel > bottomDB)
@@ -194,11 +259,10 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
         if (pt.gainReduction < -0.01f)
         {
             float grY = dbToY (pt.gainReduction);
-            float topY = zeroY;
-            if (grY > topY)
+            if (grY > zeroY)
             {
                 g.setColour (ColourPalette::gainReductionFill());
-                g.fillRect (x, topY, pixelWidth, grY - topY);
+                g.fillRect (x, zeroY, pixelWidth, grY - zeroY);
 
                 // Orange line at bottom of GR
                 g.setColour (ColourPalette::gainReduction());
