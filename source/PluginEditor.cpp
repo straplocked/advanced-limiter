@@ -66,10 +66,16 @@ AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
     setSize (Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight);
     setResizable (true, true);
     setResizeLimits (946, 545, 1980, 1485);
+
+    // Paint the whole editor through OpenGL (GPU) instead of the CPU
+    // software renderer. ADVANCED_LIMITER_DISABLE_OPENGL=1 forces software; if GL
+    // fails to start, it falls back to software by itself.
+    gpuRendering.attach ( *this, "ADVANCED_LIMITER_DISABLE_OPENGL", ColourPalette::background() );
 }
 
 AdvancedLimiterEditor::~AdvancedLimiterEditor()
 {
+    gpuRendering.detach();
     auto& apvts = processorRef.getAPVTS();
     apvts.removeParameterListener (ParamIDs::kDisplayMode, this);
     apvts.removeParameterListener (ParamIDs::kMeterScale, this);

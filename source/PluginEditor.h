@@ -22,6 +22,7 @@
 #include "ui/help/HelpOverlay.h"
 #include "ui/LookAndFeel/AdvancedLimiterLookAndFeel.h"
 #include <juce_gui_extra/juce_gui_extra.h>
+#include <pfs_core/pfs_core.h>
 #include <juce_opengl/juce_opengl.h>
 
 class AdvancedLimiterEditor : public juce::AudioProcessorEditor,
@@ -47,6 +48,9 @@ private:
     BottomControlStrip controlStrip;
     PresetBrowserPanel presetBrowser;
     HelpOverlay helpOverlay;
+    // Declared last so it detaches before any component is destroyed.
+    pfs::GpuRendering gpuRendering;
+
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdvancedLimiterEditor)
 };
