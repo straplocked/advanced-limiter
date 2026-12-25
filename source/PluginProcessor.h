@@ -12,6 +12,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <pfs_core/pfs_core.h>
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/LimiterEngine.h"
 #include "parameters/LimiterParameterAttachment.h"
@@ -48,6 +49,9 @@ public:
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
+    void updateTrackProperties (const TrackProperties& properties) override { trackLink.setTrackProperties (properties); }
+
+    pfs::TrackLink& getTrackLink() { return trackLink; }
 
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
     LimiterEngine& getLimiterEngine() { return limiterEngine; }
@@ -71,6 +75,10 @@ private:
 
     bool currentIsA = true;
     juce::ValueTree stateA, stateB;
+
+    // Shares this track's spectrum, so that the EQ and the multiband can show
+    // where it clashes with others. Never touches the audio.
+    pfs::TrackLink trackLink { pfs::link::PluginKind::limiter };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdvancedLimiterProcessor)
 };

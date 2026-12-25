@@ -8,6 +8,7 @@
 
 #define PFS_TEST_IMPLEMENTATION 1
 #include <pfs_test/pfs_test.h>
+#include <pfs_test/TrackLink.h>
 #include "PluginProcessor.h"
 #include "parameters/ParameterIDs.h"
 #include "dsp/ChannelConfig.h"
@@ -65,3 +66,4 @@ namespace
 }
 
 static pfs::test::ConformanceTests conformanceTests (makeConfig());
+static pfs::test::TrackLinkTests<AdvancedLimiterProcessor> trackLinkTests ("AdvancedLimiter");
