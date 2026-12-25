@@ -12,6 +12,7 @@ add_executable(AdvancedLimiterTests
     LoudnessTests.cpp
     DitherTests.cpp
     ProcessorTests.cpp
+    ConformanceTests.cpp
     SurroundTests.cpp
     Benchmark.cpp
     Screenshots.cpp
@@ -26,6 +27,6 @@ target_include_directories(AdvancedLimiterTests PRIVATE
 target_compile_definitions(AdvancedLimiterTests PRIVATE
     $<TARGET_PROPERTY:AdvancedLimiter,COMPILE_DEFINITIONS>)
 
-target_link_libraries(AdvancedLimiterTests PRIVATE AdvancedLimiter)
+target_link_libraries(AdvancedLimiterTests PRIVATE AdvancedLimiter pfs_test)
 
 add_test(NAME AdvancedLimiterTests COMMAND AdvancedLimiterTests)
