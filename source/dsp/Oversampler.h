@@ -12,5 +12,5 @@
 
 #include <pfs_core/pfs_core.h>
 
-// Linear-phase oversampler shared with the other Advanced plugins (pfs-core), up to 16x.
-using Oversampler = pfs::Oversampler<4>;
+// Linear-phase oversampler shared with the other Advanced plugins (pfs-core), up to 32x.
+using Oversampler = pfs::Oversampler<5>;

@@ -179,6 +179,66 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
         "Bypass",
         false));
 
+    // ---- Surround linking ----
+
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamIDs::kTransientLinkAll, 1 },
+        "Transient Link All",
+        juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f),
+        100.0f));
+
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamIDs::kReleaseLinkAll, 1 },
+        "Release Link All",
+        juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f),
+        100.0f));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kLinkCentre, 1 },
+        "Link Centre",
+        false));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kLinkLFE, 1 },
+        "Link LFE",
+        true));
+
+    // ---- Metering ----
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kTruePeakMeter, 1 },
+        "True Peak Metering",
+        true));
+
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamIDs::kLoudnessCustom, 1 },
+        "Custom Loudness Target",
+        juce::NormalisableRange<float> (LoudnessTargets::kMinCustom, LoudnessTargets::kMaxCustom, 0.1f),
+        LoudnessTargets::kDefaultCustom));
+
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { ParamIDs::kLoudnessScale, 1 },
+        "Loudness Scale",
+        ParamIDs::getLoudnessScaleNames(),
+        0));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kLoudnessRelative, 1 },
+        "Loudness Relative",
+        false));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kLoudnessAutoReset, 1 },
+        "Loudness Auto Reset",
+        false));
+
+    // ---- View ----
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamIDs::kCompactMode, 1 },
+        "Mini View",
+        false));
+
     return layout;
 }
 

@@ -40,6 +40,11 @@ struct LimiterParameters
     int   loudnessTime   = 0;      // Momentary
     bool  channelMode    = false;   // false = L/R, true = M/S
     bool  bypass         = false;
+    float transientLinkAll = 100.0f;
+    float releaseLinkAll   = 100.0f;
+    bool  linkCentre     = false;
+    bool  linkLFE        = true;
+    bool  loudnessAutoReset = false;
 };
 
 class LimiterParameterAttachment
@@ -73,6 +78,11 @@ public:
         rawLoudnessTime   = apvts.getRawParameterValue (ParamIDs::kLoudnessTime);
         rawChannelMode    = apvts.getRawParameterValue (ParamIDs::kChannelMode);
         rawBypass         = apvts.getRawParameterValue (ParamIDs::kBypass);
+        rawTransientLinkAll = apvts.getRawParameterValue (ParamIDs::kTransientLinkAll);
+        rawReleaseLinkAll = apvts.getRawParameterValue (ParamIDs::kReleaseLinkAll);
+        rawLinkCentre     = apvts.getRawParameterValue (ParamIDs::kLinkCentre);
+        rawLinkLFE        = apvts.getRawParameterValue (ParamIDs::kLinkLFE);
+        rawLoudnessAutoReset = apvts.getRawParameterValue (ParamIDs::kLoudnessAutoReset);
     }
 
     LimiterParameters getCurrentParameters() const
@@ -102,6 +112,11 @@ public:
         p.loudnessTime   = (int) rawLoudnessTime->load();
         p.channelMode    = rawChannelMode->load() >= 0.5f;
         p.bypass         = rawBypass->load() >= 0.5f;
+        p.transientLinkAll = rawTransientLinkAll->load();
+        p.releaseLinkAll = rawReleaseLinkAll->load();
+        p.linkCentre     = rawLinkCentre->load() >= 0.5f;
+        p.linkLFE        = rawLinkLFE->load() >= 0.5f;
+        p.loudnessAutoReset = rawLoudnessAutoReset->load() >= 0.5f;
         return p;
     }
 
@@ -130,4 +145,9 @@ private:
     std::atomic<float>* rawLoudnessTime   = nullptr;
     std::atomic<float>* rawChannelMode    = nullptr;
     std::atomic<float>* rawBypass         = nullptr;
+    std::atomic<float>* rawTransientLinkAll = nullptr;
+    std::atomic<float>* rawReleaseLinkAll = nullptr;
+    std::atomic<float>* rawLinkCentre     = nullptr;
+    std::atomic<float>* rawLinkLFE        = nullptr;
+    std::atomic<float>* rawLoudnessAutoReset = nullptr;
 };

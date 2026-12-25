@@ -13,12 +13,23 @@
 #include <cmath>
 #include <algorithm>
 
+namespace
+{
+    constexpr float kMeterFall = 26.0f;         // dB per second
+    constexpr float kReductionFall = 40.0f;
+}
+
 void LevelMeterData::prepare (double sampleRate, const juce::AudioChannelSet& layout)
 {
     surroundTruePeak = layout.size() > 2;
     currentSampleRate = sampleRate;
 
     meterBuffer.resize (1);
+
+    numMeterChannels = std::clamp (layout.size(), 1, ChannelConfig::kMaxChannels);
+    channelTypes.fill (0);
+    for (int ch = 0; ch < numMeterChannels; ++ch)
+        channelTypes[(size_t) ch] = (int) layout.getTypeOfChannel (ch);
 
     loudnessMeter.prepare (sampleRate);
     loudnessMeter.setChannelWeights (ChannelConfig::loudnessWeights (layout));
@@ -30,6 +41,11 @@ void LevelMeterData::prepare (double sampleRate, const juce::AudioChannelSet& la
 void LevelMeterData::reset()
 {
     currentFrame = LimiterMeterFrame {};
+    currentFrame.numChannels = numMeterChannels;
+    currentFrame.channelType = channelTypes;
+    meanSquare.fill (0.0f);
+    pendingPoint = {};
+    historyPhase = 0.0;
     accumulatedPeakGR = 0.0f;
     accumulatedAvgGR = 0.0f;
     accumulatedClipCount = 0;
@@ -46,6 +62,14 @@ void LevelMeterData::handlePendingResets()
     {
         loudnessMeter.reset();
         truePeakMeter.resetPeakHold();
+        currentFrame.outputPeak.fill (-100.0f);
+        ++loudnessResetCount;
+    }
+
+    if (peakResetRequested.exchange (false))
+    {
+        truePeakMeter.resetPeakHold();
+        currentFrame.outputPeak.fill (-100.0f);
     }
 
     if (statisticsResetRequested.exchange (false))
@@ -60,9 +84,12 @@ void LevelMeterData::pushInputLevel (const juce::AudioBuffer<float>& buffer)
 {
     handlePendingResets();
 
-    int numSamples = buffer.getNumSamples();
-
     peaksOf (buffer, currentFrame.inputL, currentFrame.inputR);
+
+    const float fall = fallPerBlock (kMeterFall, buffer.getNumSamples());
+    currentFrame.inputMeterL = std::max (currentFrame.inputL, currentFrame.inputMeterL - fall);
+    currentFrame.inputMeterR = std::max (currentFrame.inputR, currentFrame.inputMeterR - fall);
+    pendingPoint.inputLevel = std::max ({ pendingPoint.inputLevel, currentFrame.inputL, currentFrame.inputR });
 }
 
 void LevelMeterData::peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const
@@ -95,7 +122,26 @@ void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
 
     // Feed loudness meter with output audio
     const float* const* channelData = buffer.getArrayOfReadPointers();
-    loudnessMeter.pushBlock (channelData, numChannels, numSamples);
+    if (! loudnessPaused.load())
+        loudnessMeter.pushBlock (channelData, numChannels, numSamples);
+
+    const float fall = fallPerBlock (kMeterFall, numSamples);
+    const float rmsCoeff = 1.0f - std::exp (-1.0f / (0.3f * (float) currentSampleRate));
+    for (int ch = 0; ch < std::min (numChannels, numMeterChannels); ++ch)
+    {
+        const auto c = (size_t) ch;
+        const float peak = computePeakDB (channelData[ch], numSamples);
+        currentFrame.outputMeter[c] = std::max (peak, currentFrame.outputMeter[c] - fall);
+        currentFrame.outputPeak[c] = std::max (peak, currentFrame.outputPeak[c]);
+        currentFrame.outputTruePeak[c] = truePeakMeter.getTruePeakDB (ch);
+
+        float ms = meanSquare[c];
+        for (int i = 0; i < numSamples; ++i)
+            ms += rmsCoeff * (channelData[ch][i] * channelData[ch][i] - ms);
+        meanSquare[c] = ms;
+        // 2: a full-scale sine reads 0 dB (AES-17)
+        currentFrame.outputRms[c] = std::max (Constants::kMeterMinDB, 10.0f * std::log10 (2.0f * ms + 1.0e-12f));
+    }
 
     // Get LUFS values
     currentFrame.momentaryLUFS = (float) loudnessMeter.getMomentaryLUFS();
@@ -103,9 +149,36 @@ void LevelMeterData::pushOutputLevel (const juce::AudioBuffer<float>& buffer)
     currentFrame.integratedLUFS = (float) loudnessMeter.getIntegratedLUFS();
 
     currentFrame.lra = loudnessMeter.getLRA();
+    currentFrame.momentaryMax = (float) loudnessMeter.getMaxMomentaryLUFS();
+    currentFrame.shortTermMax = (float) loudnessMeter.getMaxShortTermLUFS();
 
     // Publish the completed frame
     publishFrame();
+}
+
+void LevelMeterData::advanceHistory (int numSamples)
+{
+    pendingPoint.outputLevel = std::max ({ pendingPoint.outputLevel, currentFrame.outputL, currentFrame.outputR });
+    pendingPoint.gainReduction = std::min ({ pendingPoint.gainReduction, currentFrame.grL, currentFrame.grR });
+    pendingPoint.momentary = currentFrame.momentaryLUFS;
+    pendingPoint.shortTerm = currentFrame.shortTermLUFS;
+    pendingPoint.integrated = currentFrame.integratedLUFS;
+    currentFrame.grMeter = std::min ({ currentFrame.grL, currentFrame.grR, currentFrame.grMeter + fallPerBlock (kReductionFall, numSamples) });
+
+    // A host block longer than a point fills several points alike
+    historyPhase += (double) numSamples * ScrollingLevelHistory::kPointsPerSecond / currentSampleRate;
+    if (historyPhase < 1.0)
+        return;
+    while (historyPhase >= 1.0)
+    {
+        historyPhase -= 1.0;
+        const auto scope = historyFifo.write (1);
+        if (scope.blockSize1 > 0)
+            historyPoints[(size_t) scope.startIndex1] = pendingPoint;
+        else if (scope.blockSize2 > 0)
+            historyPoints[(size_t) scope.startIndex2] = pendingPoint;
+    }
+    pendingPoint = {};
 }
 
 void LevelMeterData::pushGainReduction (float grL, float grR)

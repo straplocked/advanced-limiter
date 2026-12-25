@@ -31,21 +31,32 @@ namespace LoudnessTargets
         float maxTruePeakDb;     // the delivery spec's true-peak maximum (dBTP)
     };
 
-    inline constexpr std::array<Preset, 5> kPresets = { {
+    inline constexpr std::array<Preset, 7> kPresets = { {
         { "Off",                           "Off",          0.0f,   0.0f },
         { "-23 LUFS (EBU R128)",           "EBU R128",   -23.0f,  -1.0f },
         { "-16 LUFS (Apple Music)",        "Apple",      -16.0f,  -1.0f },
         { "-14 LUFS (Spotify / YouTube)",  "Spotify/YT", -14.0f,  -1.0f },
         { "-24 LKFS (ATSC A/85)",          "ATSC",       -24.0f,  -2.0f },
+        { "-9 LUFS (CD / club)",           "CD",          -9.0f,  -0.1f },
+        { "Custom",                        "custom",     -14.0f,  -1.0f },
     } };
 
     inline constexpr int kNumPresets = (int) kPresets.size();
 
     inline bool isActive (int index) noexcept { return index > 0 && index < kNumPresets; }
 
+    inline constexpr int kCustom = kNumPresets - 1;
+    inline constexpr float kMinCustom = -36.0f, kMaxCustom = -5.0f, kDefaultCustom = -14.0f;
+
     inline const Preset& get (int index) noexcept
     {
         return kPresets[(size_t) (index >= 0 && index < kNumPresets ? index : 0)];
+    }
+
+    /** The target in LUFS, with the user's own value for "Custom". */
+    inline float lufs (int index, float customLufs) noexcept
+    {
+        return index == kCustom ? customLufs : get (index).lufs;
     }
 
     /** Readings at or below this are "no measurement yet" (gated / silence). */

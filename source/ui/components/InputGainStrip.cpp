@@ -14,10 +14,10 @@
 #include "../../parameters/ParameterIDs.h"
 #include <pfs_core/pfs_core.h>
 
-InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
+InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts, MIDILearnManager& midi)
 {
     gainSlider.setSliderStyle (juce::Slider::LinearVertical);
-    gainSlider.setTextBoxStyle (juce::Slider::NoTextBox, true, 0, 0);
+    gainSlider.setSliderSnapsToMousePosition (false);
     gainSlider.setComponentID ("bottom.inputGain");
     gainSlider.onValueChange = [this] { updateValueLabel(); };
     addAndMakeVisible (gainSlider);
@@ -33,15 +33,9 @@ InputGainStrip::InputGainStrip (juce::AudioProcessorValueTreeState& apvts)
     gainValue.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (gainValue);
 
-    gainAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (
-        apvts, ParamIDs::kInputGain, gainSlider);
+    gainSlider.attach (apvts, ParamIDs::kInputGain, midi);
 
     updateValueLabel();
-}
-
-InputGainStrip::~InputGainStrip()
-{
-    gainAtt.reset();
 }
 
 void InputGainStrip::updateValueLabel()

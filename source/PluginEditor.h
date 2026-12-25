@@ -12,6 +12,7 @@
 #pragma once
 
 #include "PluginProcessor.h"
+#include "ui/components/CompactMeters.h"
 #include "ui/components/LimiterDisplay.h"
 #include "ui/components/LevelMeterComponent.h"
 #include "ui/components/LoudnessPanel.h"
@@ -25,7 +26,7 @@
 #include <juce_opengl/juce_opengl.h>
 
 class AdvancedLimiterEditor : public juce::AudioProcessorEditor,
-                              public juce::AudioProcessorValueTreeState::Listener
+                              public juce::Timer
 {
 public:
     explicit AdvancedLimiterEditor (AdvancedLimiterProcessor&);
@@ -33,20 +34,39 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
-    void parameterChanged (const juce::String& parameterID, float newValue) override;
+    void timerCallback() override;
+    bool keyPressed (const juce::KeyPress& key) override;
+
+    // Mini view: the controls and two wide meters
+    void setCompact (bool shouldBeCompact);
+    bool isCompact() const { return compact; }
+
+    LevelMeterComponent& getLevelMeter() { return levelMeter; }
+    BottomControlStrip& getControlStrip() { return controlStrip; }
 
 private:
+    void showViewMenu (juce::Component& button);
+    void setFullSize (int width, int height);
+    void updateSizeLimits();
+    float read (const char* parameterID) const;
+    void toggleParameter (const char* parameterID);
+
     AdvancedLimiterProcessor& processorRef;
     AdvancedLimiterLookAndFeel lookAndFeel;
 
     HeaderToolbar headerToolbar;
     LimiterDisplay limiterDisplay;
     LevelMeterComponent levelMeter;
+    CompactMeters compactMeters;
     LoudnessPanel loudnessPanel;
     InputGainStrip inputGainStrip;
     BottomControlStrip controlStrip;
     PresetBrowserPanel presetBrowser;
     HelpOverlay helpOverlay;
+
+    bool compact = false;
+    int fullHeight = 0;             // to go back to from the mini view
+    juce::ParameterAttachment compactAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdvancedLimiterEditor)
 };

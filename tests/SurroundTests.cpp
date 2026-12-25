@@ -77,12 +77,17 @@ public:
                               S::create5point1(), S::create7point0(), S::create7point1(), S::create7point1point2() })
                 expect (p.checkBusesLayoutSupported (layoutWith (set, set)), set.getDescription());
             expect (! p.checkBusesLayoutSupported (layoutWith (S::create5point1(), S::stereo())), "in != out");
-            expect (! p.checkBusesLayoutSupported (layoutWith (S::create7point1point4(), S::create7point1point4())), "7.1.4 is not supported");
+            for (auto set : { S::create5point1point4(), S::create7point1point4(), S::create7point1point6(), S::create9point1point6() })
+                expect (p.checkBusesLayoutSupported (layoutWith (set, set)), set.getDescription());
+            expect (! p.checkBusesLayoutSupported (layoutWith (S::ambisonic (1), S::ambisonic (1))), "ambisonics");
+            auto keyed = layoutWith (S::create5point1(), S::create5point1());
+            keyed.inputBuses.getReference (1) = S::create5point1();
+            expect (p.checkBusesLayoutSupported (keyed), "5.1 with a 5.1 sidechain");
         }
 
-        for (int channels : { 6, 8, 10 })
+        for (int channels : { 6, 8, 10, 16 })
         {
-            const juce::String name = channels == 6 ? "5.1" : channels == 8 ? "7.1" : "7.1.2";
+            const juce::String name = channels == 6 ? "5.1" : channels == 8 ? "7.1" : channels == 10 ? "7.1.2" : "9.1.6";
 
             for (int os : { 0, 2 })
             {

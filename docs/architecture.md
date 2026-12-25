@@ -12,7 +12,7 @@ Advanced Limiter follows JUCE best practices: a JUCE `AudioProcessor` with an `A
 │                                                     │
 │  ┌─────────────────────┐  ┌──────────────────────┐  │
 │  │  APVTS              │  │  LimiterParam-       │  │
-│  │  (23 parameters)    │──│  Attachment          │  │
+│  │  (34 parameters)    │──│  Attachment          │  │
 │  │                     │  │  (atomic<float>*)    │  │
 │  └─────────────────────┘  └──────────────────────┘  │
 │                                      │              │
@@ -68,8 +68,8 @@ The audio thread runs `processBlock()` which:
 
 The UI thread runs on a 30 Hz timer (`Constants::kUITimerHz`):
 
-1. `LimiterDisplay` reads meter frames from `TripleBuffer` (single-consumer via `swapAndCache()`)
-2. Other components (`LevelMeterComponent`, `LoudnessPanel`) read from the cached frame
+1. `PluginEditor` caches the latest meter frame (`swapAndCache()`) and moves new history points from the FIFO into `ScrollingLevelHistory`
+2. The display, the meters and the loudness panel read from those; the editor polls the parameters they depend on
 3. Updates visual components
 4. Triggers `repaint()`
 
@@ -78,7 +78,8 @@ The UI thread runs on a 30 Hz timer (`Constants::kUITimerHz`):
 | Data | Mechanism | Direction |
 |------|-----------|-----------|
 | Parameters | `std::atomic<float>*` | UI -> Audio |
-| Meter levels | `TripleBuffer<MeterFrame>` | Audio -> UI |
+| Meter levels | `TripleBuffer<LimiterMeterFrame>` | Audio -> UI |
+| Display history | `juce::AbstractFifo` | Audio -> UI |
 | Presets | APVTS `setParameterNotifyingHost()` | UI -> Audio |
 | State | XML serialization (not real-time) | Host <-> Plugin |
 
@@ -125,7 +126,7 @@ Plugin state is saved/restored as XML via APVTS:
 <AdvancedLimiterState>
   <PARAM id="input_gain" value="0.0"/>
   <PARAM id="output_level" value="-0.3"/>
-  <!-- ... all 23 parameters ... -->
+  <!-- ... all 34 parameters ... -->
 </AdvancedLimiterState>
 ```
 

@@ -12,7 +12,7 @@
 #include "PresetManager.h"
 #include "FactoryPresets.h"
 #include "../parameters/ParameterIDs.h"
-#include "../utils/Constants.h"
+#include <juce_gui_basics/juce_gui_basics.h>
 
 PresetManager::PresetManager (juce::AudioProcessorValueTreeState& vts)
     : apvts (vts)
@@ -92,94 +92,137 @@ void PresetManager::applyPreset (int presetIndex)
 
     auto& preset = allPresets[(size_t) presetIndex];
 
-    if (! preset.isFactory && preset.sourceFile.existsAsFile())
-        applyUserPresetFromFile (preset.sourceFile);
-    else
+    asOneStep ([&]
     {
-        resetToDefaults();
-        applyPresetData (preset.data);
-    }
+        if (! preset.isFactory && preset.sourceFile.existsAsFile())
+            applyUserPresetFromFile (preset.sourceFile);
+        else
+        {
+            resetToDefaults();
+            applyPresetData (preset.data);
+        }
+    });
 
     currentIndex = presetIndex;
     notifyListeners();
 }
 
+// Settings that belong to the session or the screen, not to a sound. A preset
+// leaves them alone.
+bool PresetManager::isGlobal (const juce::String& id) const
+{
+    for (auto* global : { ParamIDs::kBypass, ParamIDs::kDelta, ParamIDs::kAudition, ParamIDs::kUnityGain, ParamIDs::kSCExternal,
+                          ParamIDs::kOversample, ParamIDs::kDitherOn, ParamIDs::kDitherBits, ParamIDs::kNoiseShape,
+                          ParamIDs::kDisplayMode, ParamIDs::kMeterScale, ParamIDs::kTruePeakMeter, ParamIDs::kLoudnessTarget,
+                          ParamIDs::kLoudnessCustom, ParamIDs::kLoudnessTime, ParamIDs::kLoudnessScale,
+                          ParamIDs::kLoudnessRelative, ParamIDs::kLoudnessAutoReset, ParamIDs::kCompactMode })
+        if (id == global)
+            return true;
+    return outputLocked && (id == ParamIDs::kInputGain || id == ParamIDs::kOutputLevel);
+}
+
+// Settings for listening. Not even the default settings bring them.
+bool PresetManager::isMonitoring (const juce::String& id)
+{
+    return id == ParamIDs::kBypass || id == ParamIDs::kDelta || id == ParamIDs::kAudition || id == ParamIDs::kUnityGain;
+}
+
+void PresetManager::setParameter (juce::RangedAudioParameter& p, float normalised)
+{
+    // Gesture so hosts in automation-write/touch mode record the change
+    p.beginChangeGesture();
+    p.setValueNotifyingHost (normalised);
+    p.endChangeGesture();
+}
+
+bool PresetManager::applySettingsXml (const juce::XmlElement& xml, bool withGlobals)
+{
+    const auto state = juce::ValueTree::fromXml (xml);
+    if (! state.hasType (apvts.state.getType()))
+        return false;
+
+    resetToDefaults();
+    for (const auto& child : state)
+    {
+        const auto id = child.getProperty ("id").toString();
+        auto* p = apvts.getParameter (id);
+        if (p != nullptr && ! (withGlobals ? isMonitoring (id) : isGlobal (id)))
+            setParameter (*p, p->convertTo0to1 ((float) child.getProperty ("value")));
+    }
+    return true;
+}
+
 void PresetManager::applyUserPresetFromFile (const juce::File& file)
 {
-    auto xml = juce::XmlDocument::parse (file);
-    if (xml == nullptr) return;
-    auto newState = juce::ValueTree::fromXml (*xml);
-    if (! newState.isValid() || ! newState.hasType (apvts.state.getType()))
-        return;
+    if (auto xml = juce::XmlDocument::parse (file))
+        applySettingsXml (*xml, false);
+}
 
-    // A preset describes the sound, not the monitoring state: loading one must
-    // never bypass the plugin or switch on delta/audition listening.
-    const char* monitoringIDs[] = { ParamIDs::kBypass, ParamIDs::kDelta, ParamIDs::kAudition };
-    float keep[3] {};
-    for (int i = 0; i < 3; ++i)
-        if (auto* p = apvts.getParameter (monitoringIDs[i]))
-            keep[i] = p->getValue();
+void PresetManager::copySettings() const
+{
+    if (auto xml = apvts.copyState().createXml())
+        juce::SystemClipboard::copyTextToClipboard (xml->toString());
+}
 
-    apvts.replaceState (newState);
+bool PresetManager::pasteSettings()
+{
+    auto xml = juce::XmlDocument::parse (juce::SystemClipboard::getTextFromClipboard());
+    if (xml == nullptr)
+        return false;
+    bool applied = false;
+    asOneStep ([&] { applied = applySettingsXml (*xml, false); });
+    return applied;
+}
 
-    for (int i = 0; i < 3; ++i)
-        if (auto* p = apvts.getParameter (monitoringIDs[i]))
-            p->setValueNotifyingHost (keep[i]);
+juce::File PresetManager::getUserDefaultFile() const
+{
+    return getUserPresetsDirectory().getSiblingFile ("Default Settings.xml");
+}
+
+bool PresetManager::saveUserDefault() const
+{
+    const auto file = getUserDefaultFile();
+    file.getParentDirectory().createDirectory();
+    auto xml = apvts.copyState().createXml();
+    return xml != nullptr && xml->writeTo (file);
+}
+
+void PresetManager::clearUserDefault() const { getUserDefaultFile().deleteFile(); }
+bool PresetManager::hasUserDefault() const   { return getUserDefaultFile().existsAsFile(); }
+
+void PresetManager::applyUserDefault()
+{
+    if (hasUserDefault())
+        if (auto xml = juce::XmlDocument::parse (getUserDefaultFile()))
+            applySettingsXml (*xml, true);
+}
+
+void PresetManager::asOneStep (const std::function<void()>& change)
+{
+    if (undoableChange)
+        undoableChange (change);
+    else
+        change();
 }
 
 void PresetManager::resetToDefaults()
 {
-    auto setParam = [this] (const char* id, float value)
-    {
-        if (auto* p = apvts.getParameter (id))
-        {
-            // Gesture so hosts in automation-write/touch mode record the change
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->convertTo0to1 (value));
-            p->endChangeGesture();
-        }
-    };
-
-    setParam (ParamIDs::kInputGain, Constants::kDefaultInputGain);
-    setParam (ParamIDs::kOutputLevel, Constants::kDefaultOutputLevel);
-    setParam (ParamIDs::kLookahead, Constants::kDefaultLookahead);
-    setParam (ParamIDs::kAttack, Constants::kDefaultAttack);
-    setParam (ParamIDs::kRelease, Constants::kDefaultRelease);
-    setParam (ParamIDs::kTransientLink, Constants::kDefaultTransientLink);
-    setParam (ParamIDs::kReleaseLink, Constants::kDefaultReleaseLink);
-
-    if (auto* p = apvts.getParameter (ParamIDs::kLimiterStyle))
-        p->setValueNotifyingHost (p->convertTo0to1 (4.0f)); // Modern
-
-    if (auto* p = apvts.getParameter (ParamIDs::kTruePeak))
-        p->setValueNotifyingHost (1.0f); // On
+    for (auto* parameter : apvts.processor.getParameters())
+        if (auto* p = dynamic_cast<juce::RangedAudioParameter*> (parameter); p != nullptr && ! isGlobal (p->getParameterID()))
+            setParameter (*p, p->getDefaultValue());
 }
 
 void PresetManager::applyPresetData (const LimiterPresetData& data)
 {
-    auto setParam = [this] (const char* id, float value)
-    {
-        if (auto* p = apvts.getParameter (id))
-        {
-            // Gesture so hosts in automation-write/touch mode record the change
-            p->beginChangeGesture();
-            p->setValueNotifyingHost (p->convertTo0to1 (value));
-            p->endChangeGesture();
-        }
-    };
-
-    setParam (ParamIDs::kInputGain, data.inputGain);
-    setParam (ParamIDs::kOutputLevel, data.outputLevel);
-    setParam (ParamIDs::kLookahead, data.lookaheadMs);
-    setParam (ParamIDs::kAttack, data.attackMs);
-    setParam (ParamIDs::kRelease, data.releaseMs);
-    setParam (ParamIDs::kTransientLink, data.transientLink);
-    setParam (ParamIDs::kReleaseLink, data.releaseLink);
-
-    if (auto* p = apvts.getParameter (ParamIDs::kLimiterStyle))
-        p->setValueNotifyingHost (p->convertTo0to1 ((float) data.style));
-    if (auto* p = apvts.getParameter (ParamIDs::kTruePeak))
-        p->setValueNotifyingHost (data.truePeak ? 1.0f : 0.0f);
+    const std::pair<const char*, float> values[] = {
+        { ParamIDs::kInputGain, data.inputGain },         { ParamIDs::kOutputLevel, data.outputLevel },
+        { ParamIDs::kLookahead, data.lookaheadMs },       { ParamIDs::kAttack, data.attackMs },
+        { ParamIDs::kRelease, data.releaseMs },           { ParamIDs::kTransientLink, data.transientLink },
+        { ParamIDs::kReleaseLink, data.releaseLink },     { ParamIDs::kLimiterStyle, (float) data.style },
+        { ParamIDs::kTruePeak, data.truePeak ? 1.0f : 0.0f } };
+    for (const auto& [id, value] : values)
+        if (auto* p = apvts.getParameter (id); p != nullptr && ! isGlobal (id))
+            setParameter (*p, p->convertTo0to1 (value));
 }
 
 bool PresetManager::saveCurrentAsPreset (const juce::String& name)

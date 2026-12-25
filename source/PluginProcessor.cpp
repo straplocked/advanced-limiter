@@ -20,12 +20,18 @@ AdvancedLimiterProcessor::AdvancedLimiterProcessor()
                       .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
                       .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
                       .withInput  ("Sidechain", juce::AudioChannelSet::stereo(), false)),
-      apvts (*this, &undoManager, "AdvancedLimiterState", ParameterLayout::createLayout()),
+      apvts (*this, nullptr, "AdvancedLimiterState", ParameterLayout::createLayout()),
       presetManager (apvts),
       midiLearnManager (apvts)
 {
     trackLink.setChangeHandler ([this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); });
     paramAttachment.init (apvts);
+    presetManager.applyUserDefault();
+    parameterUndo = std::make_unique<ParameterUndo> (*this, undoManager);
+    presetManager.setUndoableChangeHandler ([this] (const std::function<void()>& change)
+    {
+        parameterUndo->performAsOneStep (change);
+    });
 
     // Report a sensible latency before the first prepareToPlay (some hosts and
     // validators query it right after instantiation); refined in prepareToPlay.
@@ -65,12 +71,12 @@ bool AdvancedLimiterProcessor::isBusesLayoutSupported (const BusesLayout& layout
     if (mainOutput != mainInput)
         return false;
 
-    // Sidechain can be disabled or stereo
+    // Sidechain: disabled, mono, stereo, or the same channels as the track
     if (layouts.inputBuses.size() > 1)
     {
         auto sc = layouts.getChannelSet (true, 1);
         if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono()
-            && sc != juce::AudioChannelSet::stereo())
+            && sc != juce::AudioChannelSet::stereo() && sc != mainInput)
             return false;
     }
 
@@ -92,6 +98,7 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // Read parameters
     auto params = paramAttachment.getCurrentParameters();
     limiterEngine.updateParameters (params);
+    watchTransport (params.loudnessAutoReset);
 
     // Process MIDI learn CC mappings
     midiLearnManager.processMidi (midiMessages);
@@ -122,6 +129,21 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         setLatencySamples (latency);
 }
 
+void AdvancedLimiterProcessor::watchTransport (bool autoReset)
+{
+    bool playing = false;
+    if (auto* transport = getPlayHead())
+        if (const auto position = transport->getPosition())
+            playing = position->getIsPlaying();
+
+    if (playing && ! wasPlaying && autoReset)
+    {
+        limiterEngine.getMeterData().resetLoudness();
+        limiterEngine.getMeterData().resetStatistics();
+    }
+    wasPlaying = playing;
+}
+
 juce::AudioProcessorParameter* AdvancedLimiterProcessor::getBypassParameter() const
 {
     // Host bypass drives our own latency-compensated, click-free bypass
@@ -138,6 +160,20 @@ void AdvancedLimiterProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     midiLearnManager.saveToState (state);
     state.appendChild (trackLink.toValueTree(), nullptr);
+    state.setProperty ("editorWidth", editorWidth.load(), nullptr);
+    state.setProperty ("editorHeight", editorHeight.load(), nullptr);
+    state.setProperty ("lockOutput", presetManager.isOutputLocked(), nullptr);
+
+    // Both A/B slots travel with the session
+    {
+        const juce::ScopedLock sl (abLock);
+        juce::ValueTree ab ("ABState");
+        ab.setProperty ("current", currentIsA ? "A" : "B", nullptr);
+        const auto& other = currentIsA ? stateB : stateA;
+        if (other.isValid())
+            ab.appendChild (other.createCopy(), nullptr);
+        state.appendChild (ab, nullptr);
+    }
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
@@ -156,47 +192,37 @@ void AdvancedLimiterProcessor::setStateInformation (const void* data, int sizeIn
         if (linkTree.isValid())
             state.removeChild (linkTree, nullptr);
 
+        editorWidth = state.getProperty ("editorWidth", 0);
+        editorHeight = state.getProperty ("editorHeight", 0);
+        presetManager.setOutputLocked (state.getProperty ("lockOutput", false));
+
+        if (auto ab = state.getChildWithName ("ABState"); ab.isValid())
+        {
+            const juce::ScopedLock sl (abLock);
+            currentIsA = ab.getProperty ("current", "A").toString() != "B";
+            stateA = stateB = {};
+            (currentIsA ? stateB : stateA) = ab.getChild (0).createCopy();
+            state.removeChild (ab, nullptr);
+        }
+
         apvts.replaceState (state);
     }
 }
 
 void AdvancedLimiterProcessor::toggleAB()
 {
-    if (currentIsA)
-    {
-        stateA = apvts.copyState();
-        if (stateB.isValid())
-            apvts.replaceState (stateB);
-    }
-    else
-    {
-        stateB = apvts.copyState();
-        if (stateA.isValid())
-            apvts.replaceState (stateA);
-    }
+    const juce::ScopedLock sl (abLock);
+    (currentIsA ? stateA : stateB) = apvts.copyState();
+    const auto& next = currentIsA ? stateB : stateA;
+    if (next.isValid())
+        apvts.replaceState (next.createCopy());
     currentIsA = ! currentIsA;
 }
 
-void AdvancedLimiterProcessor::copyAtoB()
+void AdvancedLimiterProcessor::copyToOtherSlot()
 {
-    if (currentIsA)
-        stateB = apvts.copyState();
-    else
-    {
-        stateB = stateA.createCopy();
-        apvts.replaceState (stateB);
-    }
-}
-
-void AdvancedLimiterProcessor::copyBtoA()
-{
-    if (! currentIsA)
-        stateA = apvts.copyState();
-    else
-    {
-        stateA = stateB.createCopy();
-        apvts.replaceState (stateA);
-    }
+    const juce::ScopedLock sl (abLock);
+    (currentIsA ? stateB : stateA) = apvts.copyState();
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

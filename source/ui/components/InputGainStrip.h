@@ -14,23 +14,23 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../LookAndFeel/ColourPalette.h"
+#include "Knob.h"
 #include <pfs_core/pfs_core.h>
 
 class InputGainStrip : public juce::Component
 {
 public:
-    explicit InputGainStrip (juce::AudioProcessorValueTreeState& apvts);
-    ~InputGainStrip() override;
+    InputGainStrip (juce::AudioProcessorValueTreeState& apvts, MIDILearnManager& midi);
+
+    Knob& getGainControl() { return gainSlider; }
 
     void paint (juce::Graphics& g) override;
     void resized() override;
 
 private:
-    juce::Slider gainSlider;
+    Knob gainSlider;
     juce::Label gainLabel;
     juce::Label gainValue;
-
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> gainAtt;
 
     void updateValueLabel();
 

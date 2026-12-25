@@ -53,6 +53,9 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, const juce::Au
     currentBlockSize = std::max (1, maxBlockSize);
     preparedChannels = std::clamp (layout.size(), 1, ChannelConfig::kMaxChannels);
 
+    const auto namedLayout = layout.size() == preparedChannels ? layout : ChannelConfig::defaultLayout (preparedChannels);
+    linkGroups = { ChannelConfig::linkGroups (namedLayout, false), ChannelConfig::linkGroups (namedLayout, true) };
+
     // Chunks never exceed currentBlockSize (process() splits larger host blocks)
     oversampler.prepare (sampleRate, currentBlockSize, preparedChannels);
     appliedOversample = std::clamp (cachedParams.oversample, 0, Oversampler::kMaxFactorIndex);
@@ -85,7 +88,7 @@ void LimiterEngine::prepare (double sampleRate, int maxBlockSize, const juce::Au
         dryPost[(size_t) ch].assign (len, 0.0f);
     }
 
-    meterData.prepare (sampleRate, layout.size() == preparedChannels ? layout : ChannelConfig::defaultLayout (preparedChannels));
+    meterData.prepare (sampleRate, namedLayout);
 
     gainSmoothCoeff = (float) std::exp (-1.0 / (0.02 * sampleRate));
     mixStep = (float) (1.0 / (0.01 * sampleRate));
@@ -146,6 +149,8 @@ void LimiterEngine::updateParameters (const LimiterParameters& params)
         params.releaseLink,
         smoothedCeilingDb,
         static_cast<LimiterStyle> (std::clamp (params.limiterStyle, 0, 7)));
+
+    limiterCore.setSurroundLink (linkGroups[params.linkCentre ? 1 : 0], params.transientLinkAll, params.releaseLinkAll, params.linkLFE);
 
     truePeakLimiter.setCeiling (smoothedCeilingDb);
     truePeakLimiter.setTruePeakMode (params.truePeak);
@@ -355,6 +360,7 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::
     }
     meterData.pushGainReduction (grL, grR);
     meterData.pushOutputLevel (buffer);
+    meterData.advanceHistory (numSamples);
 
     // 8. Monitoring (delta, unity gain), dither, bypass crossfade
     const int latency = getLatencySamples();

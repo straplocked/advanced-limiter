@@ -138,6 +138,36 @@ void LimiterCore::updateParameters (int delaySamples, float attackMs, float rele
     releaseLinkAmount = releaseLink * 0.01f;
 }
 
+void LimiterCore::setSurroundLink (const ChannelConfig::LinkGroups& groups, float transientAll, float releaseAll, bool linkLFE)
+{
+    linkGroups = groups;
+    transientAllAmount = transientAll * 0.01f;
+    releaseAllAmount = releaseAll * 0.01f;
+    lfeLinked = linkLFE || ! groups.hasLFE;
+    groupedLink = transientAllAmount < 1.0f || releaseAllAmount < 1.0f || ! lfeLinked;
+}
+
+void LimiterCore::linkInGroups (Reductions& reduction, int numChannels, float amount, float allAmount) const
+{
+    Reductions deepest {};
+    float deepestOfAll = 0.0f;
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        auto& d = deepest[(size_t) linkGroups.group[(size_t) ch]];
+        d = std::min (d, reduction[(size_t) ch]);
+        if (lfeLinked || ! linkGroups.isLFE[(size_t) ch])
+            deepestOfAll = std::min (deepestOfAll, reduction[(size_t) ch]);
+    }
+    for (int ch = 0; ch < numChannels; ++ch)
+    {
+        auto& r = reduction[(size_t) ch];
+        const float group = deepest[(size_t) linkGroups.group[(size_t) ch]];
+        const float all = lfeLinked || ! linkGroups.isLFE[(size_t) ch] ? deepestOfAll : group;
+        const float linked = allAmount * all + (1.0f - allAmount) * group;
+        r = amount * linked + (1.0f - amount) * r;
+    }
+}
+
 void LimiterCore::setCeiling (float ceilingDB)
 {
     ceiling = ceilingDB;
@@ -150,6 +180,7 @@ void LimiterCore::process (float** channelData, int numChannels, int numSamples,
     const int chCount = std::clamp (numChannels, 1, kMaxChannels);
     std::array<float, kMaxChannels> peakGR {};
 
+    const bool grouped = groupedLink && chCount > 2;
     const bool clip = styleBehavior.clipAmount > 0.0f;
     const float knee = 1.0f - styleBehavior.clipAmount;
 
@@ -167,19 +198,27 @@ void LimiterCore::process (float** channelData, int numChannels, int numSamples,
             linkedTransientGR = std::min (linkedTransientGR, transientGR[(size_t) ch]);
         }
 
+        if (grouped)
+            linkInGroups (transientGR, chCount, transientLinkAmount, transientAllAmount);
+
         float linkedReleaseGR = 0.0f;
         for (int ch = 0; ch < chCount; ++ch)
         {
-            const float tgr = transientLinkAmount * linkedTransientGR
-                            + (1.0f - transientLinkAmount) * transientGR[(size_t) ch];
+            const float tgr = grouped ? transientGR[(size_t) ch]
+                                      : transientLinkAmount * linkedTransientGR
+                                            + (1.0f - transientLinkAmount) * transientGR[(size_t) ch];
             releaseGR[(size_t) ch] = releaseStages[(size_t) ch].processSample (tgr);
             linkedReleaseGR = std::min (linkedReleaseGR, releaseGR[(size_t) ch]);
         }
 
+        if (grouped)
+            linkInGroups (releaseGR, chCount, releaseLinkAmount, releaseAllAmount);
+
         for (int ch = 0; ch < chCount; ++ch)
         {
-            const float finalGR = releaseLinkAmount * linkedReleaseGR
-                                + (1.0f - releaseLinkAmount) * releaseGR[(size_t) ch];
+            const float finalGR = grouped ? releaseGR[(size_t) ch]
+                                          : releaseLinkAmount * linkedReleaseGR
+                                                + (1.0f - releaseLinkAmount) * releaseGR[(size_t) ch];
 
             float output = transientStages[(size_t) ch].readDelayed();
             if (finalGR < 0.0f)

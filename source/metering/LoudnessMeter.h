@@ -62,6 +62,7 @@ public:
         gatedTotalCount = 0;
         lraMeter.reset();
         momentaryLUFS = shortTermLUFS = integratedLUFS = -100.0;
+        maxMomentaryLUFS = maxShortTermLUFS = -100.0;
     }
 
     void pushBlock (const float* const* channelData, int numChannels, int numSamples)
@@ -95,6 +96,8 @@ public:
     double getMomentaryLUFS() const { return momentaryLUFS; }
     double getShortTermLUFS() const { return shortTermLUFS; }
     double getIntegratedLUFS() const { return integratedLUFS; }
+    double getMaxMomentaryLUFS() const { return maxMomentaryLUFS; }
+    double getMaxShortTermLUFS() const { return maxShortTermLUFS; }
     float getLRA() const { return lraMeter.getLRA(); }
 
 private:
@@ -173,6 +176,7 @@ private:
         {
             const double blockPower = sumLast (kHopsMomentary);
             momentaryLUFS = toLufs (blockPower);
+            maxMomentaryLUFS = std::max (maxMomentaryLUFS, momentaryLUFS);
 
             // Gating block (400 ms, 75 % overlap) for integrated loudness
             if (momentaryLUFS > kHistMin)
@@ -189,6 +193,7 @@ private:
         if (hopsDone >= kHopsShortTerm)
         {
             shortTermLUFS = toLufs (sumLast (kHopsShortTerm));
+            maxShortTermLUFS = std::max (maxShortTermLUFS, shortTermLUFS);
             lraMeter.addShortTerm (shortTermLUFS);
         }
     }
@@ -227,6 +232,8 @@ private:
     LoudnessRangeMeter lraMeter;
 
     double momentaryLUFS = -100.0;
+    double maxMomentaryLUFS = -100.0;
+    double maxShortTermLUFS = -100.0;
     double shortTermLUFS = -100.0;
     double integratedLUFS = -100.0;
 };

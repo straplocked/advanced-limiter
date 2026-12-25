@@ -55,6 +55,8 @@ namespace
 
     void tickTimers (juce::Component& c)
     {
+        if (auto* editor = dynamic_cast<AdvancedLimiterEditor*> (&c))
+            editor->timerCallback();
         for (auto* child : c.getChildren())
         {
             if (auto* t = dynamic_cast<juce::Timer*> (child))

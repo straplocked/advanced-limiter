@@ -11,7 +11,7 @@ Input Buffer (NaN/Inf -> 0)
   │
   ├── DC Filter (optional, 5 Hz HPF)
   │
-  ├── Oversampler up (1x-16x, linear-phase FIR, integer latency)
+  ├── Oversampler up (1x-32x, linear-phase FIR, integer latency)
   │     │
   │     └── LimiterCore (per channel, linked)
   │           ├── TransientStage: lookahead delay + sliding-window minimum
@@ -53,7 +53,7 @@ Gain reduction is computed per-sample:
 2. **Required GR**: `max(0, peakDB - ceilingDB)` in dB
 3. **TransientStage**: Fast one-pole attack envelope with style-dependent time constant
 4. **ReleaseStage**: Release envelope with optional program-dependent adaptive release
-5. **Channel linking**: Transient and release GR are blended between each channel's own GR and the deepest GR of all channels, based on the link percentages (stereo and surround alike)
+5. **Channel linking**: Transient and release GR are blended between each channel's own GR and the deepest GR of all channels, based on the link percentages (stereo). In surround, channels link inside their pair first, then the groups link to each other by Transient/Release Link All; the centre and the LFE are on their own unless switched in
 
 ### Style System
 
@@ -105,17 +105,18 @@ The `Dithering` class supports:
 
 ### Oversampling
 
-The `Oversampler` wraps JUCE's `dsp::Oversampling` with up to 16x oversampling (JUCE's maximum) using linear-phase FIR equiripple half-band stages with integer latency, so the plugin latency is exact. All factors are built in `prepare()`; switching never allocates. Higher oversampling reduces aliasing from the nonlinear limiting process.
+The `Oversampler` wraps JUCE's `dsp::Oversampling` with up to 32x oversampling using linear-phase FIR equiripple half-band stages with integer latency, so the plugin latency is exact. All factors are built in `prepare()`; switching never allocates. Higher oversampling reduces aliasing from the nonlinear limiting process.
 
 ## Metering
 
 ### Level Metering
 
 `LevelMeterData` captures per-frame:
-- Input L/R peak levels
-- Output L/R peak levels
-- Gain reduction L/R
-- True peak L/R (from 4x oversampled detector)
+- Peak, 300 ms RMS and true peak per channel, input peaks and gain reduction
+- Highest peaks since the last reset
+
+The audio thread also writes one history point per 10 ms to a lock-free FIFO, so
+the display never misses a peak between two screen updates.
 
 Data is transferred to the UI via a lock-free `TripleBuffer`.
 
@@ -132,15 +133,17 @@ Data is transferred to the UI via a lock-free `TripleBuffer`.
 
 ## Channel layouts
 
-Mono, stereo, LCR, quad, 5.0, 5.1, 7.0, 7.1 and 7.1.2 (input = output;
-`ChannelConfig.h`, up to 10 channels). Every stage runs on all channels:
+Mono, stereo, LCR, quad, 5.x, 7.x and 9.x up to 9.1.6 (input = output;
+`ChannelConfig.h`, up to 16 channels). Every stage runs on all channels:
 the lookahead core and the final true-peak stage link detection across all
-channels (Transient/Release Link at 100 % = one gain for every channel, so the
-surround image never shifts), bypass and delta are latency-aligned per channel,
-and dither runs per channel. Mid/Side only applies to stereo. The level and
-true-peak bars show the loudest channel in surround; loudness uses the
-BS.1770 surround weights. The external sidechain stays mono/stereo; its
-channels repeat across the surround channels.
+channels (every link amount at 100 % = one gain for every channel, so the
+surround image never shifts). The final true-peak stage always applies one gain
+to all channels, whatever the link settings are; it only acts on the little the
+core leaves over, bypass and delta are latency-aligned per channel,
+and dither runs per channel. Mid/Side only applies to stereo. The meters show one bar
+per output channel; loudness uses the
+BS.1770 surround weights. The external sidechain is mono, stereo
+or the main layout; narrower ones repeat across the surround channels.
 
 Verified in tests/SurroundTests.cpp: true-peak ceiling on every channel
 (1x and 4x), latency equal to stereo, bit-transparent below the ceiling,

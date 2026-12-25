@@ -7,7 +7,7 @@ The UI uses a fixed-ratio resizable layout with the following structure:
 ```
 ┌──────────────────────────────────────────────────────┐
 │  HeaderToolbar (40 px)                               │
-│  Title | Undo/Redo | A/B | Presets | Delta | MIDI    │
+│  Title | Undo/Redo | A/B | Presets | Bypass Delta MIDI View│
 ├──────┬───────────────────────────────────┬───────────┤
 │Input │                                   │ Level     │
 │Gain  │  LimiterDisplay                   │ Meter     │
@@ -23,34 +23,44 @@ The UI uses a fixed-ratio resizable layout with the following structure:
 └──────────────────────────────────────────────────────┘
 ```
 
-Default size: 1056 x 726 px. Resizable from 946x545 to 1980x1485.
+Default size: 1056 x 726 px. Resizable from 946x545 to 3840x2160; the size is saved with the session.
 
 ## Components
 
 ### HeaderToolbar
-Top bar with plugin title, preset navigation (prev/next/name/save), undo/redo, A/B comparison with copy, delta listen toggle, and MIDI learn button.
+Top bar with plugin title, preset navigation (prev/next/name/save), undo/redo, A/B comparison with copy, bypass, delta listen, MIDI learn and the View menu (mini view, sizes, fill screen). The save menu holds copy/paste, default settings and the output lock.
 
 ### InputGainStrip
 Narrow vertical strip on the left side spanning the display height. Contains a `LinearVertical` slider attached to Input Gain (-30 to +30 dB), with a "GAIN" label and dB value readout. Custom `drawLinearSlider` rendering with orange fill from center (0 dB) to current position.
 
 ### LimiterDisplay
-Main scrolling waveform display showing real-time input level (green), output level (lime), and gain reduction (orange fill from 0 dB downward). Features a dB grid with labeled axis, 0 dB ceiling reference line, and GR peak value labels with marker dots.
+Scrolling input level (green), output level (lime) and gain reduction (orange, from the top down) with a dB grid, the ceiling and labels at the deepest gain reductions. Each mode shows a fixed time range at any window size; Infinite shows everything since the last reset. With the Loudness meter scale it also draws the loudness over time and the target.
 
 ### LevelMeterComponent
-5-bar vertical meter on the right side: Input L/R, Output L/R, and Gain Reduction. Gradient fill (green to yellow to red), peak hold indicators, true peak markers (red triangles), smoothed values with attack/decay, and a GR value readout at the bottom.
+Input and output bars with peak (dark) and RMS (bright), held peaks and gain reduction. Surround shows one bar per output channel. With the Loudness scale: a large readout, a momentary or short-term bar around the target, and the output bars. Click the readouts to reset the highest values; TP switches true-peak metering.
+
+![Loudness scale](images/loudness-scale.png)
+
+### CompactMeters
+Gain reduction, output and loudness in the mini view (View menu).
+
+![Mini view](images/compact-mode.png)
 
 ### LoudnessPanel
 Semi-transparent overlay at the bottom of the display showing Momentary (M), Short-term (S), Integrated (I) LUFS, LRA, GR statistics, the clip count and the maximum true peak (TP, BS.1770-4, since the last reset; red when above the ceiling). Then the loudness target section:
 
-- **Target label** (click it to choose: Off, EBU R128 -23, Apple Music -16, Spotify/YouTube -14, ATSC A/85 -24). It turns yellow, with a `!`, when the output ceiling is above the chosen spec's true-peak maximum.
+- **Target label** (click it to choose: Off, EBU R128 -23, Apple Music -16, Spotify/YouTube -14, ATSC A/85 -24, CD / club -9, Custom). It turns yellow, with a `!`, when the output ceiling is above the chosen spec's true-peak maximum.
 - **Target bar** (target -12 LU to +6 LU): short-term loudness fill, integrated loudness tick (orange), white target marker. Colour: green within 1 LU of the target, red above, blue below.
 - **Gain to target**: the Input Gain change that would bring the integrated loudness to the target. Exact while the limiter is not limiting; shown as `>=` while it is (part of any gain change is absorbed by the gain reduction).
 
-A reset button clears the loudness, true-peak and GR statistics.
+Hold stops the loudness measurement, Rst clears the loudness, true-peak and GR statistics.
 
 ### BottomControlStrip
 Two-row control panel:
-- **Row 1** (large knobs): Style combo, Lookahead, Attack, Release, Transient Link, Release Link, Output Level knobs, Display combo
+- **Row 1** (large knobs): Style combo, Lookahead, Attack, Release, Transient Link, Release Link, Output Level knobs, Display combo. Surround layouts add Trans All, Rel All and the C and LFE switches
+
+![Surround linking](images/surround-link.png)
+
 - **Row 2** (compact): Toggle buttons (TP, DC, UG, Aud, SC) left-aligned, dither controls and combos (Bits, Shape, OS, Meter) on the right
 
 ### PresetBrowserPanel

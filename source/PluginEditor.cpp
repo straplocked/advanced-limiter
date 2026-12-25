@@ -10,82 +10,120 @@
  */
 
 #include "PluginEditor.h"
+#include "metering/MeterScales.h"
 #include "utils/Constants.h"
 #include "ui/LookAndFeel/ColourPalette.h"
 #include "parameters/ParameterIDs.h"
+
+namespace
+{
+    constexpr int kMinWidth = 946, kMinHeight = 545, kMaxWidth = 3840, kMaxHeight = 2160;
+    constexpr int kCompactHeight = Constants::kHeaderHeight + CompactMeters::kHeight + Constants::kBottomStripHeight;
+}
 
 AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
       headerToolbar (p),
       limiterDisplay (p.getLimiterEngine().getMeterData()),
-      levelMeter (p.getLimiterEngine().getMeterData()),
       loudnessPanel (p.getLimiterEngine().getMeterData()),
-      inputGainStrip (p.getAPVTS()),
-      controlStrip (p.getAPVTS()),
-      presetBrowser (p.getPresetManager())
+      inputGainStrip (p.getAPVTS(), p.getMIDILearnManager()),
+      controlStrip (p.getAPVTS(), p.getMIDILearnManager()),
+      presetBrowser (p.getPresetManager()),
+      compactAttachment (*p.getAPVTS().getParameter (ParamIDs::kCompactMode), [this] (float value) { setCompact (value >= 0.5f); })
 {
+    // Read first: laying out writes the size back
+    const auto saved = p.getEditorSize();
     setLookAndFeel (&lookAndFeel);
 
     addAndMakeVisible (headerToolbar);
     addAndMakeVisible (limiterDisplay);
     addAndMakeVisible (levelMeter);
+    addChildComponent (compactMeters);
     addAndMakeVisible (loudnessPanel);
     addAndMakeVisible (inputGainStrip);
     addAndMakeVisible (controlStrip);
+    addChildComponent (presetBrowser);      // hidden initially
+    addAndMakeVisible (helpOverlay);        // always on top
 
-    // Preset browser: hidden initially
-    addChildComponent (presetBrowser);
+    Knob::linkInReverse (inputGainStrip.getGainControl(), controlStrip.getOutputControl());
 
-    // Help overlay always on top
-    addAndMakeVisible (helpOverlay);
-
-    // Wire up callbacks
     headerToolbar.onPresetNameClicked = [this]
     {
+        if (compact)
+            compactAttachment.setValueAsCompleteGesture (0.0f);     // the browser needs the room
         presetBrowser.setVisible (! presetBrowser.isVisible());
     };
+    headerToolbar.onViewClicked = [this] (juce::Component& button) { showViewMenu (button); };
 
-    loudnessPanel.onResetClicked = [&p]
+    auto& meterData = p.getLimiterEngine().getMeterData();
+    loudnessPanel.onResetClicked = [&meterData]
     {
-        p.getLimiterEngine().getMeterData().resetLoudness();
-        p.getLimiterEngine().getMeterData().resetStatistics();
+        meterData.resetLoudness();
+        meterData.resetStatistics();
     };
+    levelMeter.onPeakReset = [&meterData] { meterData.resetPeaks(); };
+    levelMeter.onPeakTypeClicked = [this] { toggleParameter (ParamIDs::kTruePeakMeter); };
+    limiterDisplay.onMeterFrame = [this] (const LimiterMeterFrame& frame)
+    {
+        levelMeter.setFrame (frame);
+        compactMeters.setFrame (frame, juce::roundToInt (read (ParamIDs::kMeterScale)), read (ParamIDs::kOutputLevel));
+    };
+    loudnessPanel.attachToParameters (p.getAPVTS());
 
-    // Listen for display parameter changes
-    auto& apvts = p.getAPVTS();
-    apvts.addParameterListener (ParamIDs::kDisplayMode, this);
-    apvts.addParameterListener (ParamIDs::kMeterScale, this);
+    timerCallback();
+    startTimerHz (Constants::kUITimerHz);
 
-    // Apply initial values
-    limiterDisplay.setDisplayMode ((int) *apvts.getRawParameterValue (ParamIDs::kDisplayMode));
-    limiterDisplay.setMeterScale ((int) *apvts.getRawParameterValue (ParamIDs::kMeterScale));
-    levelMeter.setMeterScale ((int) *apvts.getRawParameterValue (ParamIDs::kMeterScale));
-    loudnessPanel.attachToParameters (apvts);
-
-    setSize (Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight);
+    setWantsKeyboardFocus (true);
     setResizable (true, true);
-    setResizeLimits (946, 545, 1980, 1485);
+    updateSizeLimits();
+    fullHeight = saved.y > 0 ? juce::jlimit (kMinHeight, kMaxHeight, saved.y) : Constants::kDefaultEditorHeight;
+    setSize (saved.x > 0 ? juce::jlimit (kMinWidth, kMaxWidth, saved.x) : Constants::kDefaultEditorWidth, fullHeight);
+    compactAttachment.sendInitialUpdate();
 }
 
 AdvancedLimiterEditor::~AdvancedLimiterEditor()
 {
-    auto& apvts = processorRef.getAPVTS();
-    apvts.removeParameterListener (ParamIDs::kDisplayMode, this);
-    apvts.removeParameterListener (ParamIDs::kMeterScale, this);
+    stopTimer();
     setLookAndFeel (nullptr);
 }
 
-void AdvancedLimiterEditor::parameterChanged (const juce::String& parameterID, float newValue)
+float AdvancedLimiterEditor::read (const char* parameterID) const
 {
-    int val = (int) newValue;
-    if (parameterID == ParamIDs::kDisplayMode)
-        limiterDisplay.setDisplayMode (val);
-    else if (parameterID == ParamIDs::kMeterScale)
-    {
-        limiterDisplay.setMeterScale (val);
-        levelMeter.setMeterScale (val);
-    }
+    return processorRef.getAPVTS().getRawParameterValue (parameterID)->load();
+}
+
+void AdvancedLimiterEditor::toggleParameter (const char* parameterID)
+{
+    auto* p = processorRef.getAPVTS().getParameter (parameterID);
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->getValue() >= 0.5f ? 0.0f : 1.0f);
+    p->endChangeGesture();
+}
+
+// Parameters may change on the audio thread, so the views ask for them
+void AdvancedLimiterEditor::timerCallback()
+{
+    const int target = juce::roundToInt (read (ParamIDs::kLoudnessTarget));
+    const bool hasTarget = LoudnessTargets::isActive (target);
+
+    LevelMeterComponent::Settings settings;
+    settings.ceiling = read (ParamIDs::kOutputLevel);
+    settings.truePeak = read (ParamIDs::kTruePeakMeter) >= 0.5f;
+    settings.unityGain = read (ParamIDs::kUnityGain) >= 0.5f;
+    settings.loudnessTime = juce::roundToInt (read (ParamIDs::kLoudnessTime));
+    settings.loudnessRange = read (ParamIDs::kLoudnessScale) >= 0.5f ? 18.0f : 9.0f;
+    settings.relative = read (ParamIDs::kLoudnessRelative) >= 0.5f;
+    settings.target = LoudnessTargets::lufs (hasTarget ? target : 1, read (ParamIDs::kLoudnessCustom));      // off: EBU's -23
+    levelMeter.setSettings (settings);
+    limiterDisplay.setCeiling (settings.ceiling);
+    limiterDisplay.setLoudness (settings.loudnessTime, hasTarget, settings.target);
+
+    const int scale = juce::roundToInt (read (ParamIDs::kMeterScale));
+    limiterDisplay.setMeterScale (scale);
+    levelMeter.setMeterScale (scale);
+    limiterDisplay.setDisplayMode (juce::roundToInt (read (ParamIDs::kDisplayMode)));
+    controlStrip.setSurround (processorRef.getNumMainChannels() > 2);
 }
 
 void AdvancedLimiterEditor::paint (juce::Graphics& g)
@@ -93,37 +131,98 @@ void AdvancedLimiterEditor::paint (juce::Graphics& g)
     g.fillAll (ColourPalette::background());
 }
 
+void AdvancedLimiterEditor::updateSizeLimits()
+{
+    if (compact)
+        setResizeLimits (kMinWidth, kCompactHeight, kMaxWidth, kCompactHeight);
+    else
+        setResizeLimits (kMinWidth, kMinHeight, kMaxWidth, kMaxHeight);
+}
+
+void AdvancedLimiterEditor::setCompact (bool shouldBeCompact)
+{
+    if (compact == shouldBeCompact)
+        return;
+    if (shouldBeCompact)
+        fullHeight = getHeight();
+    compact = shouldBeCompact;
+
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &limiterDisplay, &levelMeter, &loudnessPanel })
+        c->setVisible (! compact);
+    compactMeters.setVisible (compact);
+    presetBrowser.setVisible (false);
+
+    updateSizeLimits();
+    setSize (getWidth(), compact ? kCompactHeight : fullHeight);
+    resized();
+}
+
+void AdvancedLimiterEditor::setFullSize (int width, int height)
+{
+    if (compact)
+        compactAttachment.setValueAsCompleteGesture (0.0f);
+    setSize (juce::jlimit (kMinWidth, kMaxWidth, width), juce::jlimit (kMinHeight, kMaxHeight, height));
+}
+
+void AdvancedLimiterEditor::showViewMenu (juce::Component& button)
+{
+    juce::PopupMenu menu;
+    menu.addItem (1, "Mini view", true, compact);
+    menu.addSeparator();
+    menu.addItem (2, "Small");
+    menu.addItem (3, "Medium");
+    menu.addItem (4, "Large");
+    menu.addItem (5, "Fill the screen");
+
+    juce::Component::SafePointer<AdvancedLimiterEditor> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button), [safe] (int result)
+    {
+        if (safe == nullptr)
+            return;
+        if (result == 1)      safe->toggleParameter (ParamIDs::kCompactMode);
+        else if (result == 2) safe->setFullSize (kMinWidth, 600);
+        else if (result == 3) safe->setFullSize (Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight);
+        else if (result == 4) safe->setFullSize (1400, 920);
+        else if (result == 5)
+        {
+            // The host draws its own title bar around the window: leave room for it
+            if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (safe->getScreenBounds()))
+                safe->setFullSize (display->userArea.getWidth(), display->userArea.getHeight() - 60);
+        }
+    });
+}
+
+bool AdvancedLimiterEditor::keyPressed (const juce::KeyPress& key)
+{
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() && (key.getKeyCode() == 'Z' || key.getKeyCode() == 'z'))
+        return mods.isShiftDown() ? processorRef.getUndoManager().redo() : processorRef.getUndoManager().undo();
+    return false;
+}
+
 void AdvancedLimiterEditor::resized()
 {
     auto bounds = getLocalBounds();
-
-    // Top: header toolbar
     headerToolbar.setBounds (bounds.removeFromTop (Constants::kHeaderHeight));
-
-    // Bottom: control strip
     controlStrip.setBounds (bounds.removeFromBottom (Constants::kBottomStripHeight));
 
-    // Right: level meter
-    levelMeter.setBounds (bounds.removeFromRight (Constants::kMeterWidth));
+    if (compact)
+    {
+        // The gain fader lies in a row with the meters, so it gives way to them
+        inputGainStrip.setVisible (false);
+        compactMeters.setBounds (bounds);
+    }
+    else
+    {
+        inputGainStrip.setVisible (true);
+        levelMeter.setBounds (bounds.removeFromRight (Constants::kMeterWidth));
+        inputGainStrip.setBounds (bounds.removeFromLeft (Constants::kInputGainStripWidth));
+        limiterDisplay.setBounds (bounds);
+        presetBrowser.setBounds (bounds.withLeft (bounds.getRight() - 385));
+        loudnessPanel.setBounds (bounds.removeFromBottom (Constants::kLoudnessPanelHeight));
+    }
+    processorRef.setEditorSize (getWidth(), compact ? fullHeight : getHeight());
 
-    // Left: input gain strip
-    inputGainStrip.setBounds (bounds.removeFromLeft (Constants::kInputGainStripWidth));
-
-    // Main display area (center)
-    limiterDisplay.setBounds (bounds);
-
-    // Loudness panel overlaid at bottom of display area
-    auto displayBounds = limiterDisplay.getBounds();
-    loudnessPanel.setBounds (displayBounds.getX(),
-                              displayBounds.getBottom() - Constants::kLoudnessPanelHeight,
-                              displayBounds.getWidth(), Constants::kLoudnessPanelHeight);
-
-    // Preset browser overlaid on right side of display
-    presetBrowser.setBounds (displayBounds.getRight() - 385,
-                              displayBounds.getY(),
-                              385, displayBounds.getHeight());
-
-    // Help overlay covers everything
     helpOverlay.setBounds (getLocalBounds());
     helpOverlay.toFront (false);
 }

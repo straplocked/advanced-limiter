@@ -8,9 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Added
 - Shares its track's spectrum with Advanced EQ and Advanced MB, so their Clashes panel can show where tracks get in each other's way
+- Surround linking: Trans All and Rel All set how far the channel pairs follow each other, C joins the centre to the front pair, LFE links the subwoofer channel
+- Channel layouts up to 9.1.6 (5.x.2/4, 7.x.2/4/6, 9.x.4/6), and a sidechain input as wide as the main one
+- 32x oversampling
+- Loudness meter scale: large readout, momentary or short-term bar, +9/+18 range, LUFS or LU, loudness history in the display
+- Custom loudness target, -9 LUFS (CD / club) target, Hold, reset when playback starts, highest momentary and short-term values
+- Peak and RMS bars per output channel, true-peak metering on/off, K-12/K-14/K-20 scales with their 0 at the reference level
+- Infinite display mode shows the whole pass; every mode shows a fixed time range
+- Mini view, window sizes, fill screen; the window size is saved with the session
+- Bypass button, output lock for presets, copy/paste settings, default settings for new instances
+- Knobs: double-click to reset, type a value, Shift for fine moves, Alt-drag Output to move Input Gain the other way, MIDI learn on right-click
 
 ### Changed
 - Open source release under GPL-3.0-or-later
+- Presets leave metering, monitoring, oversampling, dither and the sidechain switch as they are
+- Undo covers what the user changes, not host automation
+
+### Fixed
+- Short peaks between two screen updates were missing from the meters and the display
+- Display mode Off also stopped the meters
+- A/B copy went the wrong way while B was active, and A/B was not saved with the session
 
 ## [0.1.0] - 2026-02-12
 

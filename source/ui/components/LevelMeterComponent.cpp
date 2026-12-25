@@ -10,238 +10,330 @@
  */
 
 #include "LevelMeterComponent.h"
+#include "../../metering/LoudnessTargets.h"
+#include "../../metering/MeterScales.h"
 #include "../../utils/Constants.h"
-#include <cmath>
 #include <algorithm>
+#include <cmath>
 #include <pfs_core/pfs_core.h>
 
-LevelMeterComponent::LevelMeterComponent (LevelMeterData& md)
-    : meterData (md)
+LevelMeterComponent::LevelMeterComponent()
 {
-    // Initialize peak hold calculators at 30 Hz UI rate
-    peakHoldInputL.prepare (30.0);
-    peakHoldInputR.prepare (30.0);
-    peakHoldOutputL.prepare (30.0);
-    peakHoldOutputR.prepare (30.0);
-
-    startTimerHz (Constants::kUITimerHz);
+    setComponentID ("meters.levels");
+    for (auto& hold : peakHold)
+        hold.prepare ((double) Constants::kUITimerHz);
 }
 
-LevelMeterComponent::~LevelMeterComponent()
+void LevelMeterComponent::setFrame (const LimiterMeterFrame& newFrame)
 {
-    stopTimer();
+    frame = newFrame;
+    for (int ch = 0; ch < frame.numChannels; ++ch)
+        peakHold[(size_t) ch].process (frame.outputMeter[(size_t) ch]);
+    if (isVisible())
+        repaint();
 }
 
-void LevelMeterComponent::timerCallback()
+void LevelMeterComponent::setMeterScale (int scale)
 {
-    // Read from the cached frame (LimiterDisplay is the sole TripleBuffer consumer)
-    const auto& frame = meterData.getLatestFrame();
-
-    // Smooth with 0.8 decay
-    constexpr float decay = 0.8f;
-    constexpr float attack = 0.4f;
-
-    auto smooth = [] (float& current, float target, float atk, float dec)
-    {
-        float coeff = (target > current) ? atk : dec;
-        current = current + coeff * (target - current);
-    };
-
-    smooth (smoothInputL, frame.inputL, attack, decay);
-    smooth (smoothInputR, frame.inputR, attack, decay);
-    smooth (smoothOutputL, frame.outputL, attack, decay);
-    smooth (smoothOutputR, frame.outputR, attack, decay);
-
-    float gr = std::min (frame.grL, frame.grR);
-    smooth (smoothGR, gr, attack, decay);
-
-    truePeakL = frame.truePeakL;
-    truePeakR = frame.truePeakR;
-
-    // Feed peak hold calculators
-    peakHoldInputL.process (smoothInputL);
-    peakHoldInputR.process (smoothInputR);
-    peakHoldOutputL.process (smoothOutputL);
-    peakHoldOutputR.process (smoothOutputR);
-
+    meterScale = scale;
     repaint();
 }
 
-void LevelMeterComponent::setMeterScale (int scale) { meterScale = scale; }
-
-float LevelMeterComponent::getScaleRange() const
+void LevelMeterComponent::mouseUp (const juce::MouseEvent& e)
 {
-    if (meterScale >= 0 && meterScale < 6)
-        return Constants::kMeterScaleRanges[meterScale];
-    return 32.0f;
+    if (! e.mouseWasClicked())
+        return;
+    if (peakTypeArea.contains (e.position) && onPeakTypeClicked)
+        onPeakTypeClicked();
+    else if (peakArea.contains (e.position) && onPeakReset)
+        onPeakReset();
 }
 
-float LevelMeterComponent::dbToY (float db, float height) const
+void LevelMeterComponent::mouseMove (const juce::MouseEvent& e)
 {
-    float scaleRange = getScaleRange();
-    float topDB = 6.0f;
-    float bottomDB = topDB - scaleRange;
-    float normalized = (db - bottomDB) / (topDB - bottomDB);
-    normalized = juce::jlimit (0.0f, 1.0f, normalized);
-    return height * (1.0f - normalized);
+    const bool clickable = peakArea.contains (e.position) || peakTypeArea.contains (e.position);
+    setMouseCursor (clickable ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+float LevelMeterComponent::getHighestPeak() const
+{
+    const auto& peaks = settings.truePeak ? frame.outputTruePeak : frame.outputPeak;
+    return *std::max_element (peaks.begin(), peaks.begin() + std::max (1, frame.numChannels));
+}
+
+float LevelMeterComponent::levelToY (float dB, Area area) const
+{
+    return area.getY() + area.getHeight() * juce::jlimit (0.0f, 1.0f, -dB / MeterScales::get (meterScale).range);
+}
+
+juce::Colour LevelMeterComponent::levelColour (float dB) const
+{
+    if (settings.unityGain)
+        return ColourPalette::meterYellow();
+    if (MeterScales::isKSystem (meterScale))
+    {
+        // K-system: green up to 0, amber to +4, red above
+        const float k = dB + MeterScales::get (meterScale).labelOffset;
+        return k > 4.0f ? ColourPalette::meterRed() : k > 0.0f ? ColourPalette::meterYellow() : ColourPalette::meterGreen();
+    }
+    return dB > settings.ceiling + 0.05f ? ColourPalette::meterRed() : ColourPalette::meterGreen();
 }
 
 void LevelMeterComponent::paint (juce::Graphics& g)
 {
-    auto bounds = getLocalBounds().toFloat();
-
-    // Background
+    const auto bounds = getLocalBounds().toFloat();
     g.setColour (ColourPalette::curveArea());
     g.fillRoundedRectangle (bounds, 3.0f);
 
-    float labelHeight = 15.0f;
-    auto meterArea = bounds.reduced (3.0f, 2.0f);
-    meterArea.removeFromTop (labelHeight);
-    meterArea.removeFromBottom (labelHeight);
+    auto area = bounds.reduced (4.0f, 3.0f);
+    const bool loudness = meterScale == MeterScales::kLoudness;
+    if (loudness)
+        drawLoudnessNumbers (g, area.removeFromTop (62.0f));
+    drawPeakReadout (g, area.removeFromTop (17.0f));
 
-    float totalWidth = meterArea.getWidth();
-    float gap = 2.0f;
-    // 5 bars: InL, InR, gap, OutL, OutR, gap, GR
-    float barW = (totalWidth - gap * 2.0f) / 5.0f;
+    auto names = area.removeFromTop (13.0f);
+    auto readout = area.removeFromBottom (15.0f);
+    area.removeFromTop (2.0f);
+    names.removeFromLeft (20.0f);
 
-    float x = meterArea.getX();
-    float h = meterArea.getHeight();
-    float y = meterArea.getY();
-
-    // Input L
-    auto inLArea = juce::Rectangle<float> (x, y, barW, h);
-    drawMeterBar (g, inLArea, smoothInputL, peakHoldInputL.process (smoothInputL), false);
-    x += barW;
-
-    // Input R
-    auto inRArea = juce::Rectangle<float> (x, y, barW, h);
-    drawMeterBar (g, inRArea, smoothInputR, peakHoldInputR.process (smoothInputR), false);
-    x += barW + gap;
-
-    // Output L
-    auto outLArea = juce::Rectangle<float> (x, y, barW, h);
-    drawMeterBar (g, outLArea, smoothOutputL, peakHoldOutputL.process (smoothOutputL), false);
-    x += barW;
-
-    // Output R
-    auto outRArea = juce::Rectangle<float> (x, y, barW, h);
-    drawMeterBar (g, outRArea, smoothOutputR, peakHoldOutputR.process (smoothOutputR), false);
-    x += barW + gap;
-
-    // True peak markers on output bars
-    drawTruePeakMarker (g, outLArea, truePeakL);
-    drawTruePeakMarker (g, outRArea, truePeakR);
-
-    // GR bar (inverted)
-    auto grArea = juce::Rectangle<float> (x, y, barW, h);
-    drawMeterBar (g, grArea, smoothGR, smoothGR, true);
-
-    // Labels
-    g.setFont (pfs::Fonts::getBody (9.0f));
-    g.setColour (ColourPalette::axisText());
-
-    float labelY = bounds.getY() + 1.0f;
-    float meterLeft = meterArea.getX();
-    g.drawText ("In", meterLeft, labelY, barW * 2.0f, labelHeight, juce::Justification::centred);
-    g.drawText ("Out", meterLeft + barW * 2.0f + gap, labelY, barW * 2.0f, labelHeight, juce::Justification::centred);
-    g.drawText ("GR", meterLeft + barW * 4.0f + gap * 2.0f, labelY, barW, labelHeight, juce::Justification::centred);
-
-    // dB scale labels on the right edge
-    float scaleRange = getScaleRange();
-    float topDB = 6.0f;
-    float stepDB = (scaleRange <= 16.0f) ? 3.0f : 6.0f;
-    g.setFont (pfs::Fonts::getBody (8.0f));
-
-    for (float db = topDB; db >= topDB - scaleRange; db -= stepDB)
+    auto name = [&] (const char* text, float width)
     {
-        float meterY = dbToY (db, h) + meterArea.getY();
-        g.setColour (ColourPalette::gridLine());
-        g.drawLine (meterArea.getX(), meterY, meterArea.getRight(), meterY, 0.3f);
+        g.setFont (pfs::Fonts::getBody (9.0f));
+        g.setColour (ColourPalette::axisText());
+        g.drawText (text, names.removeFromLeft (width), juce::Justification::centred);
+        names.removeFromLeft (3.0f);
+    };
+
+    const auto labels = area.removeFromLeft (20.0f);
+    if (loudness)
+    {
+        const float reductionWidth = 12.0f, outputWidth = frame.numChannels > 2 ? 34.0f : 16.0f;
+        auto loudnessArea = area.removeFromLeft (area.getWidth() - reductionWidth - outputWidth - 6.0f);
+        name (settings.relative ? "LU" : "LUFS", loudnessArea.getWidth());
+        name ("Out", outputWidth);
+        name ("GR", reductionWidth + 6.0f);
+        drawLoudnessMeter (g, loudnessArea.withLeft (labels.getX()));
+        area.removeFromLeft (3.0f);
+        drawOutputs (g, area.removeFromLeft (outputWidth), false);
+        area.removeFromLeft (3.0f);
+        drawReduction (g, area);
+    }
+    else
+    {
+        drawScaleLabels (g, labels);
+        const bool surround = frame.numChannels > 2;
+        const float bar = (area.getWidth() - 6.0f) / 5.0f;
+        const float reductionWidth = surround ? 10.0f : bar;
+        if (! surround)
+        {
+            name ("In", 2.0f * bar);
+            auto input = area.removeFromLeft (2.0f * bar);
+            drawLevelBar (g, input.removeFromLeft (bar).withTrimmedRight (1.0f), frame.inputMeterL, Constants::kMeterMinDB);
+            drawLevelBar (g, input.withTrimmedRight (1.0f), frame.inputMeterR, Constants::kMeterMinDB);
+            area.removeFromLeft (3.0f);
+        }
+        const auto output = area.removeFromLeft (area.getWidth() - reductionWidth - 3.0f);
+        // Channel names need room: up to 5.1 at the normal width
+        const bool named = surround && output.getWidth() / (float) frame.numChannels >= 10.0f;
+        if (! named)
+            name ("Out", output.getWidth());
+        drawOutputs (g, output, named);
+        area.removeFromLeft (3.0f);
+        if (! surround)
+            name ("GR", reductionWidth);
+        drawReduction (g, area);
     }
 
-    // 0 dB reference line
-    float zeroY = dbToY (0.0f, h) + meterArea.getY();
-    g.setColour (ColourPalette::ceilingLine().withAlpha (0.3f));
-    g.drawLine (meterArea.getX(), zeroY, meterArea.getRight(), zeroY, 0.5f);
-
-    // Bottom value readout
-    float readoutY = meterArea.getBottom() + 1.0f;
-    g.setFont (pfs::Fonts::getBody (9.0f));
+    g.setFont (pfs::Fonts::getMono (9.5f));
     g.setColour (ColourPalette::gainReduction());
-    juce::String grText = (smoothGR < -0.1f) ? pfs::ValueText::fixed (smoothGR, 1) : "0.0";
-    g.drawText (grText, bounds.getX(), readoutY, bounds.getWidth(), labelHeight,
-                juce::Justification::centred);
+    g.drawText (pfs::ValueText::fixed (frame.grMeter, 1) + " dB", readout, juce::Justification::centred);
 
-    // Border
     g.setColour (ColourPalette::gridLine());
     g.drawRoundedRectangle (bounds, 3.0f, 0.5f);
 }
 
-void LevelMeterComponent::resized()
+void LevelMeterComponent::drawPeakReadout (juce::Graphics& g, Area area)
 {
-    // No child components
+    // Which peaks, then how high. A click on the number starts again.
+    peakTypeArea = area.removeFromLeft (22.0f);
+    peakArea = area;
+    const float peak = getHighestPeak();
+
+    g.setColour (settings.truePeak ? ColourPalette::meterGreen().withAlpha (0.22f) : ColourPalette::knobBackground());
+    g.fillRoundedRectangle (peakTypeArea.reduced (1.0f, 2.0f), 3.0f);
+    g.setFont (pfs::Fonts::getBold (9.0f));
+    g.setColour (settings.truePeak ? ColourPalette::meterGreen() : ColourPalette::textDim());
+    g.drawText ("TP", peakTypeArea, juce::Justification::centred);
+
+    g.setColour (peak > 0.0f                          ? ColourPalette::meterRed()
+                 : peak > settings.ceiling + 0.05f    ? ColourPalette::gainReduction()
+                 : settings.truePeak                  ? ColourPalette::meterGreen()
+                                                      : ColourPalette::textBright());
+    g.setFont (pfs::Fonts::getMono (11.0f));
+    g.drawText (peak > -99.0f ? pfs::ValueText::fixed (peak, 1) + (settings.truePeak ? " dBTP" : " dB") : juce::String ("---"),
+                peakArea, juce::Justification::centred);
 }
 
-void LevelMeterComponent::drawMeterBar (juce::Graphics& g, juce::Rectangle<float> area,
-                                         float valueDB, float peakDB, bool isGR)
+void LevelMeterComponent::drawScaleLabels (juce::Graphics& g, Area area)
 {
-    float h = area.getHeight();
-    float x = area.getX();
-    float y = area.getY();
-    float w = area.getWidth();
-
-    if (isGR)
+    const auto& scale = MeterScales::get (meterScale);
+    g.setFont (pfs::Fonts::getBody (8.0f));
+    g.setColour (ColourPalette::axisText());
+    for (float db = MeterScales::firstGridLine (meterScale); db >= -scale.range; db -= MeterScales::gridStep (meterScale))
     {
-        // GR meter: fill from top (0 dB) downward
-        if (valueDB < -0.01f)
-        {
-            float zeroY = dbToY (0.0f, h);
-            float grY = dbToY (valueDB, h);
-
-            g.setColour (ColourPalette::gainReduction().withAlpha (0.7f));
-            g.fillRect (x, y + zeroY, w, grY - zeroY);
-
-            // Orange bottom edge
-            g.setColour (ColourPalette::gainReduction());
-            g.fillRect (x, y + grY - 1.0f, w, 1.0f);
-        }
+        const int label = juce::roundToInt (db + scale.labelOffset);
+        const float y = juce::jlimit (area.getY() - 2.0f, area.getBottom() - 9.0f, levelToY (db, area) - 6.0f);
+        g.drawText ((label > 0 ? "+" : "") + juce::String (label), area.withY (y).withHeight (12.0f).withTrimmedRight (3.0f),
+                    juce::Justification::centredRight);
     }
-    else
+}
+
+void LevelMeterComponent::drawLevelBar (juce::Graphics& g, Area area, float peak, float rms)
+{
+    g.setColour (ColourPalette::background());
+    g.fillRect (area);
+
+    // Peak as a pale bar, RMS solid in front of it
+    const bool hasRms = rms > Constants::kMeterMinDB;
+    g.setColour ((settings.unityGain ? ColourPalette::meterYellow() : hasRms ? ColourPalette::outputLevel() : ColourPalette::inputLevel())
+                     .withAlpha (hasRms ? 0.4f : 0.8f));
+    g.fillRect (area.withTop (levelToY (peak, area)));
+    if (hasRms)
     {
-        // Normal meter: gradient bar from bottom up
-        float meterY = dbToY (valueDB, h);
+        g.setColour (levelColour (rms));
+        g.fillRect (area.withTop (levelToY (rms, area)));
+    }
+}
 
-        juce::ColourGradient gradient (ColourPalette::meterGreen(), x, y + h,
-                                       ColourPalette::meterRed(), x, y, false);
-        gradient.addColour (0.6, ColourPalette::meterYellow());
-        g.setGradientFill (gradient);
-        g.fillRect (x, y + meterY, w, h - meterY);
+void LevelMeterComponent::drawOutputs (juce::Graphics& g, Area area, bool named)
+{
+    const float width = area.getWidth() / (float) std::max (1, frame.numChannels);
+    const float ceilingY = levelToY (settings.ceiling, area);
+    for (int ch = 0; ch < frame.numChannels; ++ch)
+    {
+        const auto c = (size_t) ch;
+        const auto bar = Area (area.getX() + width * (float) ch, area.getY(), width, area.getHeight()).withTrimmedRight (1.0f);
+        drawLevelBar (g, bar, frame.outputMeter[c], frame.outputRms[c]);
 
-        // Peak hold line
-        if (peakDB > Constants::kMeterMinDB + 1.0f)
+        const float hold = peakHold[c].getHold();
+        if (hold > Constants::kMeterMinDB + 1.0f)
         {
-            float peakY = dbToY (peakDB, h);
             g.setColour (ColourPalette::textBright());
-            g.fillRect (x, y + peakY, w, 1.0f);
+            g.fillRect (bar.withY (levelToY (hold, bar)).withHeight (1.0f));
         }
+
+        const float peak = settings.truePeak ? frame.outputTruePeak[c] : frame.outputPeak[c];
+        if (peak > settings.ceiling + 0.05f)        // went over: mark it
+        {
+            g.setColour (ColourPalette::truePeakMarker());
+            g.fillRect (bar.withHeight (3.0f));
+        }
+        if (named)
+        {
+            const auto type = (juce::AudioChannelSet::ChannelType) frame.channelType[c];
+            g.setFont (pfs::Fonts::getBody (7.0f));
+            g.setColour (ColourPalette::axisText());
+            g.drawText (juce::AudioChannelSet::getAbbreviatedChannelTypeName (type),
+                        bar.withY (bar.getY() - 13.0f).withHeight (12.0f).expanded (2.0f, 0.0f), juce::Justification::centred, false);
+        }
+    }
+    g.setColour (ColourPalette::ceilingLine().withAlpha (0.7f));
+    g.fillRect (area.withY (ceilingY - 0.5f).withHeight (1.0f));
+}
+
+void LevelMeterComponent::drawReduction (juce::Graphics& g, Area area)
+{
+    area = area.withTrimmedRight (1.0f);
+    g.setColour (ColourPalette::background());
+    g.fillRect (area);
+    g.setColour (ColourPalette::gainReduction().withAlpha (0.75f));
+    g.fillRect (area.withBottom (levelToY (frame.grMeter, area)));
+    if (frame.peakGR < -0.05f)
+    {
+        g.setColour (ColourPalette::grPeakLabel());
+        g.fillRect (area.withY (levelToY (frame.peakGR, area) - 0.5f).withHeight (1.0f));
     }
 }
 
-void LevelMeterComponent::drawTruePeakMarker (juce::Graphics& g, juce::Rectangle<float> area,
-                                                float tpDB)
+float LevelMeterComponent::currentLoudness() const
 {
-    if (tpDB < Constants::kMeterMinDB + 1.0f)
-        return;
+    return settings.loudnessTime == 0 ? frame.momentaryLUFS : settings.loudnessTime == 1 ? frame.shortTermLUFS : frame.integratedLUFS;
+}
 
-    float h = area.getHeight();
-    float tpY = dbToY (tpDB, h) + area.getY();
+juce::String LevelMeterComponent::loudnessText (float lufs) const
+{
+    if (lufs <= LoudnessTargets::kNoReading)
+        return "---";
+    if (! settings.relative)
+        return pfs::ValueText::fixed (lufs, 1);
+    const auto text = pfs::ValueText::fixed (lufs - settings.target, 1);
+    return (text.startsWithChar ('-') || text == "0.0" ? "" : "+") + text;
+}
 
-    // Small red triangle marker
-    float triSize = 4.4f;
-    juce::Path tri;
-    tri.addTriangle (area.getRight() - triSize, tpY - triSize * 0.5f,
-                     area.getRight() - triSize, tpY + triSize * 0.5f,
-                     area.getRight(), tpY);
-    g.setColour (ColourPalette::truePeakMarker());
-    g.fillPath (tri);
+void LevelMeterComponent::drawLoudnessNumbers (juce::Graphics& g, Area area)
+{
+    const auto status = LoudnessTargets::status (currentLoudness(), settings.target);
+    g.setColour (status == LoudnessTargets::Status::onTarget ? ColourPalette::meterGreen()
+                 : status == LoudnessTargets::Status::above  ? ColourPalette::meterRed()
+                                                             : ColourPalette::textBright());
+    g.setFont (pfs::Fonts::getMono (25.0f));
+    g.drawText (loudnessText (currentLoudness()), area.removeFromTop (32.0f), juce::Justification::centred);
+
+    g.setFont (pfs::Fonts::getBody (9.0f));
+    g.setColour (ColourPalette::axisText());
+    static constexpr const char* names[] = { "Momentary", "Short Term", "Integrated" };
+    g.drawText (names[juce::jlimit (0, 2, settings.loudnessTime)] + juce::String (settings.relative ? " LU" : " LUFS"),
+                area.removeFromTop (13.0f), juce::Justification::centred);
+
+    const auto extra = settings.loudnessTime == 2 ? "Range " + pfs::ValueText::fixed (frame.lra, 1) + " LU"
+                                                  : "Max " + loudnessText (settings.loudnessTime == 0 ? frame.momentaryMax : frame.shortTermMax);
+    g.setColour (ColourPalette::textBright().withAlpha (0.8f));
+    g.drawText (extra, area.removeFromTop (13.0f), juce::Justification::centred);
+}
+
+void LevelMeterComponent::drawLoudnessMeter (juce::Graphics& g, Area area)
+{
+    // EBU +9: from 18 LU below the target to 9 above; +18: twice that
+    const auto labels = area.removeFromLeft (20.0f);
+    const float above = settings.loudnessRange, below = 2.0f * above;
+    auto toY = [&] (float lu) { return area.getY() + area.getHeight() * juce::jlimit (0.0f, 1.0f, (above - lu) / (above + below)); };
+
+    g.setColour (ColourPalette::background());
+    g.fillRect (area);
+
+    const float now = currentLoudness();
+    if (now > LoudnessTargets::kNoReading)
+    {
+        const float lu = now - settings.target;
+        const auto bar = area.withTop (toY (lu));
+        g.setColour (ColourPalette::loudnessTarget().withAlpha (0.8f));
+        g.fillRect (bar.withTop (std::max (bar.getY(), toY (-LoudnessTargets::kOnTargetLU))));
+        g.setColour (ColourPalette::meterGreen());
+        if (lu > -LoudnessTargets::kOnTargetLU)
+            g.fillRect (bar.withTop (std::max (bar.getY(), toY (LoudnessTargets::kOnTargetLU))).withBottom (toY (-LoudnessTargets::kOnTargetLU)));
+        g.setColour (ColourPalette::gainReduction());
+        if (lu > LoudnessTargets::kOnTargetLU)
+            g.fillRect (bar.withBottom (toY (LoudnessTargets::kOnTargetLU)));
+    }
+
+    const float maximum = settings.loudnessTime == 0 ? frame.momentaryMax : settings.loudnessTime == 1 ? frame.shortTermMax : -100.0f;
+    if (maximum > LoudnessTargets::kNoReading)
+    {
+        g.setColour (ColourPalette::textBright());
+        g.fillRect (area.withY (toY (maximum - settings.target) - 0.5f).withHeight (1.0f));
+    }
+
+    g.setFont (pfs::Fonts::getBody (8.0f));
+    for (float lu = above; lu >= -below; lu -= above / 3.0f)
+    {
+        const float y = toY (lu);
+        const bool isTarget = std::abs (lu) < 0.01f;
+        g.setColour (isTarget ? ColourPalette::textBright() : ColourPalette::gridLineStrong());
+        g.fillRect (area.withY (y - 0.5f).withHeight (1.0f));
+        const int label = juce::roundToInt (settings.relative ? lu : lu + settings.target);
+        g.setColour (isTarget ? ColourPalette::textBright() : ColourPalette::axisText());
+        g.drawText ((settings.relative && label > 0 ? "+" : "") + juce::String (label),
+                    labels.withY (juce::jlimit (labels.getY() - 2.0f, labels.getBottom() - 9.0f, y - 6.0f)).withHeight (12.0f).withTrimmedRight (3.0f),
+                    juce::Justification::centredRight);
+    }
 }

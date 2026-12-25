@@ -11,41 +11,61 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
 #include <vector>
-#include <atomic>
 
-/**
- * @file ScrollingLevelHistory.h
- * @brief Circular ring buffer for storing scrolling level/gain-reduction history
- *        points for the scrolling waveform display.
- */
-
+// One moment of the scrolling display (dB / LUFS).
 struct ScrollingHistoryPoint
 {
-    float inputLevel = -100.0f;    // dB
-    float outputLevel = -100.0f;   // dB
-    float gainReduction = 0.0f;    // dB (negative)
+    float inputLevel = -100.0f;
+    float outputLevel = -100.0f;
+    float gainReduction = 0.0f;     // negative
+    float momentary = -100.0f;
+    float shortTerm = -100.0f;
+    float integrated = -100.0f;
+
+    // Combines two moments: no peak gets lost, loudness is the later one
+    void merge (const ScrollingHistoryPoint& later)
+    {
+        inputLevel = std::max (inputLevel, later.inputLevel);
+        outputLevel = std::max (outputLevel, later.outputLevel);
+        gainReduction = std::min (gainReduction, later.gainReduction);
+        momentary = later.momentary;
+        shortTerm = later.shortTerm;
+        integrated = later.integrated;
+    }
 };
 
+// Level history at a fixed rate: the last two minutes in full, and everything
+// since the last reset as an overview of limited size that gets coarser as it
+// grows. UI thread only.
 class ScrollingLevelHistory
 {
 public:
-    ScrollingLevelHistory() = default;
+    static constexpr int kPointsPerSecond = 100;
+    static constexpr int kRecentSize = 120 * kPointsPerSecond;
+    static constexpr int kOverviewSize = 4096;
 
-    void prepare (int historySize);
+    ScrollingLevelHistory();
+
     void reset();
-
+    void resetOverview();
     void push (const ScrollingHistoryPoint& point);
 
-    int getSize() const { return size; }
-    int getWritePos() const { return writePos; }
+    // Everything between two ages in points (0 = newest), newestAge < oldestAge.
+    // False when nothing that old exists.
+    bool getRecent (int64_t newestAge, int64_t oldestAge, ScrollingHistoryPoint& result) const;
 
-    ScrollingHistoryPoint getPoint (int index) const;                  // 0 = oldest
-    ScrollingHistoryPoint getPointFromEnd (int offsetFromEnd) const;   // 0 = newest
+    int64_t getNumPushed() const { return total; }
+
+    int getOverviewSize() const { return overviewCount; }
+    const ScrollingHistoryPoint& getOverviewPoint (int index) const { return overview[(size_t) index]; }     // 0 = oldest
+    int64_t getPointsPerOverviewStep() const { return overviewStride; }
 
 private:
-    std::vector<ScrollingHistoryPoint> buffer;
-    int size = 0;
-    int writePos = 0;
-    int count = 0;
+    std::vector<ScrollingHistoryPoint> recent, overview;
+    int64_t total = 0;
+    int overviewCount = 0;
+    int64_t overviewStride = 1, overviewFill = 0;
 };

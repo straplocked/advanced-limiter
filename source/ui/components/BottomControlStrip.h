@@ -14,56 +14,57 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../LookAndFeel/ColourPalette.h"
-#include <pfs_core/pfs_core.h>
+#include "Knob.h"
+#include <memory>
+#include <vector>
 
 class BottomControlStrip : public juce::Component
 {
 public:
-    explicit BottomControlStrip (juce::AudioProcessorValueTreeState& apvts);
-    ~BottomControlStrip() override;
+    BottomControlStrip (juce::AudioProcessorValueTreeState& apvts, MIDILearnManager& midi);
 
     void paint (juce::Graphics& g) override;
     void resized() override;
 
+    /** Shows the surround linking for more than two channels. */
+    void setSurround (bool shouldShow);
+    bool isSurround() const { return surround; }
+
+    Knob& getOutputControl() { return outputLevel.knob; }
+
 private:
-    // Row 1: Style combo, 5 knobs, Display combo
-    juce::Slider lookaheadKnob, attackKnob, releaseKnob, transientLinkKnob, releaseLinkKnob;
-    juce::Label lookaheadLabel, attackLabel, releaseLabel, transientLinkLabel, releaseLinkLabel;
-    juce::Label lookaheadValue, attackValue, releaseValue, transientLinkValue, releaseLinkValue;
+    using APVTS = juce::AudioProcessorValueTreeState;
 
-    juce::ComboBox styleCombo, displayModeCombo;
-    juce::Label styleLabel, displayLabel;
+    struct Choice
+    {
+        juce::ComboBox box;
+        juce::Label label;
+        std::unique_ptr<APVTS::ComboBoxAttachment> attachment;
+    };
+    struct Toggle
+    {
+        explicit Toggle (const juce::String& text) : button (text) {}
+        juce::TextButton button;
+        std::unique_ptr<APVTS::ButtonAttachment> attachment;
+    };
 
-    // Row 2: Toggle buttons
-    juce::TextButton truePeakButton { "TP" };
-    juce::TextButton dcFilterButton { "DC" };
-    juce::TextButton unityGainButton { "UG" };
-    juce::TextButton auditionButton { "Aud" };
-    juce::TextButton scExternalButton { "SC" };
-    juce::TextButton midSideButton { "M/S" };
+    void setup (LabelledKnob& knob, const char* parameterID, const juce::String& helpID);
+    void setup (Choice& choice, const char* parameterID, const juce::String& text, const juce::StringArray& items, const juce::String& helpID);
+    void setup (Toggle& toggle, const char* parameterID, const juce::String& helpID);
 
-    // Row 3: Dither, combos, output level
-    juce::Slider outputLevelKnob;
-    juce::Label outputLevelLabel;
-    juce::Label outputLevelValue;
+    APVTS& apvts;
+    MIDILearnManager& midiLearn;
+    bool surround = false;
 
-    juce::ComboBox ditherBitsCombo, noiseShapeCombo, oversampleCombo, meterScaleCombo;
-    juce::TextButton ditherOnButton { "Dither" };
-    juce::Label ditherBitsLabel, noiseShapeLabel, oversampleLabel, meterScaleLabel;
+    // Row 1
+    Choice style, displayMode;
+    LabelledKnob lookahead, attack, release, transientLink, releaseLink, transientAll, releaseAll, outputLevel;
+    Toggle linkCentre { "C" }, linkLFE { "LFE" };
 
-    // APVTS attachments
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>
-        outputLevelAtt, lookaheadAtt, attackAtt, releaseAtt, transLinkAtt, relLinkAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment>
-        tpAtt, dcAtt, ugAtt, audAtt, scAtt, msAtt, ditherAtt;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>
-        styleAtt, displayAtt, ditherBitsAtt, noiseShapeAtt, oversampleAtt, meterScaleAtt;
-
-    void setupKnob (juce::Slider& knob, juce::Label& label, juce::Label& value, const juce::String& text);
-    void setupToggleButton (juce::TextButton& button, const juce::String& id);
-    void setupCombo (juce::ComboBox& combo, juce::Label& label, const juce::String& text,
-                     const juce::StringArray& items, const juce::String& id);
-    void updateValueLabels();
+    // Row 2
+    Toggle truePeak { "TP" }, dcFilter { "DC" }, unityGain { "UG" }, audition { "Aud" }, sidechain { "SC" }, midSide { "M/S" };
+    Toggle dither { "Dither" };
+    Choice ditherBits, noiseShape, oversampling, meterScale;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (BottomControlStrip)
 };
