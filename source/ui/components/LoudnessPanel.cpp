@@ -12,6 +12,7 @@
 #include "LoudnessPanel.h"
 #include "../../parameters/ParameterIDs.h"
 #include <cmath>
+#include "ui/LookAndFeel/ValueText.h"
 
 LoudnessPanel::LoudnessPanel (LevelMeterData& md)
     : meterData (md)
@@ -148,7 +149,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
         if (value <= -99.0f)
             valStr = "---";
         else
-            valStr = juce::String (value, 1) + (isLUFS ? "" : " LU");
+            valStr = ValueText::fixed (value, 1) + (isLUFS ? "" : " LU");
 
         g.drawText (valStr, xPos, 0.0f, 55.0f, textH, juce::Justification::centredLeft);
         xPos += 62.0f;
@@ -166,7 +167,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
 
     g.setFont (Fonts::getBold (11.0f));
     g.setColour (ColourPalette::textBright());
-    juce::String lraStr = (lra > 0.01f) ? juce::String (lra, 1) : "---";
+    juce::String lraStr = (lra > 0.01f) ? ValueText::fixed (lra, 1) : "---";
     g.drawText (lraStr, xPos, 0.0f, 44.0f, textH, juce::Justification::centredLeft);
     xPos += 51.0f;
 
@@ -187,7 +188,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
         g.setFont (Fonts::getBold (11.0f));
         g.setColour (ColourPalette::textBright());
         juce::String avgStr = (avgGR < -0.05f)
-            ? juce::String (avgGR, 1)
+            ? ValueText::fixed (avgGR, 1)
             : "0.0";
         g.drawText (avgStr, xPos, 0.0f, 38.0f, textH, juce::Justification::centredLeft);
         xPos += 38.0f;
@@ -202,7 +203,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
         g.setFont (Fonts::getBold (11.0f));
         g.setColour (ColourPalette::textBright());
         juce::String pkStr = (peakGR < -0.05f)
-            ? juce::String (peakGR, 1)
+            ? ValueText::fixed (peakGR, 1)
             : "0.0";
         g.drawText (pkStr, xPos, 0.0f, 38.0f, textH, juce::Justification::centredLeft);
         xPos += 42.0f;
@@ -224,7 +225,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
 
         g.setFont (Fonts::getBold (11.0f));
         g.setColour (truePeakMax > ceilingDb + 0.05f ? ColourPalette::meterRed() : ColourPalette::textBright());
-        g.drawText (truePeakMax > -99.0f ? juce::String (truePeakMax, 1) : juce::String ("---"),
+        g.drawText (truePeakMax > -99.0f ? ValueText::fixed (truePeakMax, 1) : juce::String ("---"),
                     xPos, 0.0f, 40.0f, textH, juce::Justification::centredLeft);
         xPos += 44.0f;
     }
@@ -298,7 +299,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
             juce::String gainStr ("---");
             if (est.valid)
                 gainStr = juce::String (est.atLeast ? ">=" : "") + (est.gainDb >= 0.0f ? "+" : "")
-                          + juce::String (est.gainDb, 1) + " dB";
+                          + ValueText::fixed (est.gainDb, 1) + " dB";
             g.setFont (Fonts::getBold (10.5f));
             g.setColour (est.valid ? statusColour : ColourPalette::axisText());
             g.drawFittedText (gainStr, juce::Rectangle<float> (xPos, 0.0f, std::max (0.0f, right - xPos), textH).toNearestInt(),

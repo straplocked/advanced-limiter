@@ -13,6 +13,7 @@
 #include "../../utils/Constants.h"
 #include <cmath>
 #include <algorithm>
+#include "ui/LookAndFeel/ValueText.h"
 
 LevelMeterComponent::LevelMeterComponent (LevelMeterData& md)
     : meterData (md)
@@ -167,7 +168,7 @@ void LevelMeterComponent::paint (juce::Graphics& g)
     float readoutY = meterArea.getBottom() + 1.0f;
     g.setFont (Fonts::getBody (9.0f));
     g.setColour (ColourPalette::gainReduction());
-    juce::String grText = (smoothGR < -0.1f) ? juce::String (smoothGR, 1) : "0.0";
+    juce::String grText = (smoothGR < -0.1f) ? ValueText::fixed (smoothGR, 1) : "0.0";
     g.drawText (grText, bounds.getX(), readoutY, bounds.getWidth(), labelHeight,
                 juce::Justification::centred);
 

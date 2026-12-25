@@ -11,6 +11,7 @@
 
 #include "BottomControlStrip.h"
 #include "../../parameters/ParameterIDs.h"
+#include "ui/LookAndFeel/ValueText.h"
 
 BottomControlStrip::BottomControlStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -127,7 +128,7 @@ void BottomControlStrip::setupKnob (juce::Slider& knob, juce::Label& label, juce
     addAndMakeVisible (label);
 
     value.setJustificationType (juce::Justification::centred);
-    value.setFont (Fonts::getBody (12.0f));
+    value.setFont (Fonts::getMono (12.0f));
     value.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (value);
 }
@@ -161,9 +162,9 @@ void BottomControlStrip::setupCombo (juce::ComboBox& combo, juce::Label& label,
 
 void BottomControlStrip::updateValueLabels()
 {
-    outputLevelValue.setText (juce::String (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
-    lookaheadValue.setText (juce::String (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
-    attackValue.setText (juce::String (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    outputLevelValue.setText (ValueText::fixed (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
+    lookaheadValue.setText (ValueText::fixed (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    attackValue.setText (ValueText::fixed (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
     releaseValue.setText (juce::String (releaseKnob.getValue(), 0) + " ms", juce::dontSendNotification);
     transientLinkValue.setText (juce::String ((int) transientLinkKnob.getValue()) + "%", juce::dontSendNotification);
     releaseLinkValue.setText (juce::String ((int) releaseLinkKnob.getValue()) + "%", juce::dontSendNotification);
@@ -206,7 +207,7 @@ void BottomControlStrip::resized()
         auto area = row1.reduced (8, 2);
         int knobW = 80;
         int comboW = 90;
-        int lblW = 40;
+        int lblW = 46;
         int gap = 4;
 
         // Style combo on left
@@ -254,8 +255,9 @@ void BottomControlStrip::resized()
         int gap = 6;
         int comboH = 22;
         int comboW = 58;
+        int shapeComboW = 70;   // "Optimized" / "Weighted" need the extra width
         int ditherBtnW = 44;
-        int lblW = 36;
+        int lblW = 40;
 
         // === Left side: toggle buttons ===
         auto leftSide = area.removeFromLeft (area.getWidth() / 2);
@@ -294,7 +296,7 @@ void BottomControlStrip::resized()
             rightSide.removeFromRight (gap);
 
             // Noise Shape
-            auto shapeArea = rightSide.removeFromRight (comboW);
+            auto shapeArea = rightSide.removeFromRight (shapeComboW);
             noiseShapeCombo.setBounds (shapeArea.withHeight (comboH).withCentre (shapeArea.getCentre()));
             auto shapeLbl = rightSide.removeFromRight (lblW);
             noiseShapeLabel.setBounds (shapeLbl.withHeight (comboH).withCentre (shapeLbl.getCentre()));
