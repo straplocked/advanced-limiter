@@ -187,7 +187,7 @@ void AdvancedLimiterEditor::showViewMenu (juce::Component& button)
         {
             // The host draws its own title bar around the window: leave room for it
             if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (safe->getScreenBounds()))
-                safe->setFullSize (display->userArea.getWidth(), display->userArea.getHeight() - 60);
+                safe->setFullSize (display->userBounds.getWidth(), display->userBounds.getHeight() - 60);
         }
     });
 }

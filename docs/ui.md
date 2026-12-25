@@ -51,7 +51,7 @@ Semi-transparent overlay at the bottom of the display showing Momentary (M), Sho
 
 - **Target label** (click it to choose: Off, EBU R128 -23, Apple Music -16, Spotify/YouTube -14, ATSC A/85 -24, CD / club -9, Custom). It turns yellow, with a `!`, when the output ceiling is above the chosen spec's true-peak maximum.
 - **Target bar** (target -12 LU to +6 LU): short-term loudness fill, integrated loudness tick (orange), white target marker. Colour: green within 1 LU of the target, red above, blue below.
-- **Gain to target**: the Input Gain change that would bring the integrated loudness to the target. Exact while the limiter is not limiting; shown as `>=` while it is (part of any gain change is absorbed by the gain reduction).
+- **Gain to target**: the Input Gain change that would bring the integrated loudness to the target. Exact while the limiter is not limiting; shown as `>=` (or `<=` when turning down) while it is (part of any gain change is absorbed by the gain reduction).
 
 Hold stops the loudness measurement, Rst clears the loudness, true-peak and GR statistics.
 

@@ -62,7 +62,7 @@ inline juce::String getHelpText (const juce::String& componentID)
         { "controls.displayMode",   "Display Mode \xe2\x80\x94 Fast (9 seconds), Slow (36 seconds), Slow Down (fast on the right, two minutes ago on the left), Infinite (everything since the last reset), or Off." },
 
         // ==================== Loudness ====================
-        { "loudness.target",     "Loudness Target \xe2\x80\x94 click to choose a delivery target (EBU R128, Apple Music, Spotify/YouTube, ATSC A/85, CD, or your own), the time scale, the meter range and an automatic restart. The bar shows short-term loudness against the target marker; the number is the Input Gain change that reaches the integrated target (\">=\" while limiting). A yellow \"!\" means the output ceiling is above the spec's true-peak maximum." },
+        { "loudness.target",     "Loudness Target \xe2\x80\x94 click to choose a delivery target (EBU R128, Apple Music, Spotify/YouTube, ATSC A/85, CD, or your own), the time scale, the meter range and an automatic restart. The bar shows short-term loudness against the target marker; the number is the Input Gain change that reaches the integrated target (\">=\" or \"<=\" while limiting). A yellow \"!\" means the output ceiling is above the spec's true-peak maximum." },
         { "loudness.pause",      "Hold \xe2\x80\x94 stops the loudness measurement until you switch it off again." },
         { "meters.levels",       "Levels \xe2\x80\x94 solid is RMS, pale is peak. TP switches between true peak and sample peak; click the number to start it again. It is orange above the output level and red above 0." },
         { "loudness.reset",      "Reset Loudness \xe2\x80\x94 resets the integrated loudness and LRA measurements to start fresh." },

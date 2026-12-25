@@ -396,7 +396,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
             const auto est = LoudnessTargets::gainToTarget (integrated, targetLufs, avgGR);
             juce::String gainStr ("---");
             if (est.valid)
-                gainStr = juce::String (est.atLeast ? ">=" : "") + (est.gainDb >= 0.0f ? "+" : "")
+                gainStr = juce::String (! est.atLeast ? "" : est.gainDb < 0.0f ? "<=" : ">=") + (est.gainDb >= 0.0f ? "+" : "")
                           + pfs::ValueText::fixed (est.gainDb, 1) + " dB";
             g.setFont (pfs::Fonts::getBold (10.5f));
             g.setColour (est.valid ? statusColour : ColourPalette::axisText());
