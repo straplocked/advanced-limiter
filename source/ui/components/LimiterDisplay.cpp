@@ -42,7 +42,10 @@ void LimiterDisplay::timerCallback()
         pt.gainReduction = std::min (frame.grL, frame.grR);
         history.push (pt);
 
-        repaint();
+        // The loudness panel covers the bottom strip with an 85% opaque bar
+        // and refreshes itself 10x a second. Repainting that strip from here
+        // as well forced the panel (text and all) to redraw ~34x a second.
+        repaint (getLocalBounds().withTrimmedBottom (Constants::kLoudnessPanelHeight));
     }
 }
 
