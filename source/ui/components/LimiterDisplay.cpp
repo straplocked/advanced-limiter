@@ -150,8 +150,6 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
         default: break;
     }
 
-    float pixelWidth = 1.0f;
-
     auto dbToY = [&] (float db) -> float
     {
         float clamped = juce::jlimit (bottomDB, topDB, db);
@@ -159,7 +157,14 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
         return area.getBottom() - normalized * area.getHeight();
     };
 
-    // Draw from right to left
+    // Group the 1 px columns by colour: one fill call per colour instead of
+    // one colour change + fill per column per layer.
+    const float bottom = area.getBottom();
+    const float zeroY = dbToY (0.0f);
+    juce::RectangleList<float> inputRects, outputRects, grFillRects, grLineRects;
+    inputRects.ensureStorageAllocated (pointsToShow);
+    outputRects.ensureStorageAllocated (pointsToShow);
+
     for (int px = 0; px < pointsToShow; ++px)
     {
         int histIdx = px * decimation;
@@ -168,44 +173,38 @@ void LimiterDisplay::drawScrollingData (juce::Graphics& g, juce::Rectangle<float
 
         auto pt = history.getPointFromEnd (histIdx);
         float x = area.getRight() - (float) px - 1.0f;
-
         if (x < area.getX())
             break;
 
-        float zeroY = dbToY (0.0f);
-
-        // Input level: green fill from bottom upward
         if (pt.inputLevel > bottomDB)
         {
-            float inY = dbToY (pt.inputLevel);
-            g.setColour (ColourPalette::inputLevel().withAlpha (0.3f));
-            g.fillRect (x, inY, pixelWidth, area.getBottom() - inY);
+            const float inY = dbToY (pt.inputLevel);
+            inputRects.addWithoutMerging ({ x, inY, 1.0f, bottom - inY });
         }
-
-        // Output level: lime fill overlaid
         if (pt.outputLevel > bottomDB)
         {
-            float outY = dbToY (pt.outputLevel);
-            g.setColour (ColourPalette::outputLevel().withAlpha (0.5f));
-            g.fillRect (x, outY, pixelWidth, area.getBottom() - outY);
+            const float outY = dbToY (pt.outputLevel);
+            outputRects.addWithoutMerging ({ x, outY, 1.0f, bottom - outY });
         }
-
-        // Gain reduction: orange fill from 0 dB downward
         if (pt.gainReduction < -0.01f)
         {
-            float grY = dbToY (pt.gainReduction);
-            float topY = zeroY;
-            if (grY > topY)
+            const float grY = dbToY (pt.gainReduction);
+            if (grY > zeroY)
             {
-                g.setColour (ColourPalette::gainReductionFill());
-                g.fillRect (x, topY, pixelWidth, grY - topY);
-
-                // Orange line at bottom of GR
-                g.setColour (ColourPalette::gainReduction());
-                g.fillRect (x, grY - 0.5f, pixelWidth, 1.0f);
+                grFillRects.addWithoutMerging ({ x, zeroY, 1.0f, grY - zeroY });
+                grLineRects.addWithoutMerging ({ x, grY - 0.5f, 1.0f, 1.0f });
             }
         }
     }
+
+    g.setColour (ColourPalette::inputLevel().withAlpha (0.3f));
+    g.fillRectList (inputRects);
+    g.setColour (ColourPalette::outputLevel().withAlpha (0.5f));
+    g.fillRectList (outputRects);
+    g.setColour (ColourPalette::gainReductionFill());
+    g.fillRectList (grFillRects);
+    g.setColour (ColourPalette::gainReduction());
+    g.fillRectList (grLineRects);
 }
 
 void LimiterDisplay::drawGRPeakLabels (juce::Graphics& g, juce::Rectangle<float> area)
