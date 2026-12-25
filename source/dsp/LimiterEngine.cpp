@@ -172,8 +172,9 @@ void LimiterEngine::applyLatencySettings()
     updateParameters (cachedParams);   // re-derive delay and rate-dependent coefficients
 
     // After a rate switch the pipeline restarts empty: stay muted until real
-    // audio reaches the output, then fade in.
-    fadeHoldSamples = rateChanged ? getLatencySamples() : 0;
+    // audio reaches the output, then fade in. After a lookahead change the jump
+    // in delay still has to travel through the stages behind the limiter core.
+    fadeHoldSamples = rateChanged ? getLatencySamples() : getLatencySamples() - appliedLookaheadBase;
 }
 
 int LimiterEngine::getLatencySamples() const
@@ -323,14 +324,15 @@ void LimiterEngine::processChunk (juce::AudioBuffer<float>& buffer, const juce::
     {
         for (int i = 0; i < numSamples; ++i)
         {
-            if (msSwitchCountdown > 0 && --msSwitchCountdown == 0)
-                decodeMS = encodeMS;
             if (decodeMS)
             {
                 const float m = data[0][i], s = data[1][i];
                 data[0][i] = (m + s) * kScale;
                 data[1][i] = (m - s) * kScale;
             }
+            // After decoding: msSwitchCountdown samples are still in the old format
+            if (msSwitchCountdown > 0 && --msSwitchCountdown == 0)
+                decodeMS = encodeMS;
         }
     }
 
