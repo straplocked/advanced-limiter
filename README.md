@@ -3,7 +3,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 [![Build](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml/badge.svg)](https://github.com/straplocked/advanced-limiter/actions/workflows/build.yml)
 
-A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo and surround (up to 7.1.2) channel linking, dithering with noise shaping, oversampling up to 16x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
+A professional brickwall lookahead limiter audio plugin built with [JUCE 8](https://juce.com/). Features 8 limiter styles, true peak detection, stereo and surround (up to 9.1.6) channel linking, dithering with noise shaping, oversampling up to 32x, integrated loudness metering (EBU R128), undo/redo, A/B comparison, delta listen mode, MIDI learn, and a real-time scrolling waveform display.
 
 ![Advanced Limiter](docs/images/plugin-screenshot.png)
 
@@ -13,16 +13,18 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **True Peak Limiting** with 4x oversampled inter-sample peak detection
 - **Lookahead** up to 5 ms with automatic latency compensation
 - **Input Gain** vertical fader (-30 to +30 dB) and **Output Level / Ceiling** control (-30 to 0 dB)
-- **Channel Linking, stereo and surround** -- independent Transient Link and Release Link (0-100%); mono, stereo, 5.0/5.1, 7.0/7.1 and 7.1.2 with linked detection and BS.1770 surround loudness weights
-- **Oversampling** -- 1x, 2x, 4x, 8x or 16x (linear phase) for reduced aliasing
+- **Channel Linking, stereo and surround** -- independent Transient Link and Release Link (0-100%); mono to 9.1.6, with BS.1770 surround loudness weights. In surround, separate amounts for linking the pairs to each other, plus switches for the centre and the LFE
+- **Oversampling** -- 1x, 2x, 4x, 8x, 16x or 32x (linear phase) for reduced aliasing
 - **Dithering** with target bit depth (16/18/20/22/24 bit) and 4 noise shaping modes (Off, Basic, Optimized, Weighted)
 - **DC Filter** -- 5 Hz high-pass to remove sub-sonic DC offset
 - **Loudness Metering** -- Momentary, Short-term, and Integrated LUFS with LRA (Loudness Range) per EBU R128
-- **Loudness Target** -- visual indicator for -23, -16, or -14 LUFS targets
+- **Loudness Target** -- -23, -24, -16, -14, -9 LUFS or a custom value, with the gain change that gets you there
+- **Loudness Scale** -- large readout, history line in the display, Hold and automatic reset at playback start
 - **Real-Time Scrolling Display** with input level, output level, and gain reduction history
-- **5 Display Modes** -- SlowDown, Fast, Slow, Infinite, Off
-- **6 Meter Scales** -- 16 dB, 32 dB, 48 dB, K-12, K-14, K-20
-- **Level Meters** -- 5-bar vertical meter (Input L/R, Output L/R, GR) with peak hold and true peak markers
+- **5 Display Modes** -- Slow Down, Fast, Slow, Infinite (the whole pass), Off
+- **7 Meter Scales** -- 16 dB, 32 dB, 48 dB, K-12, K-14, K-20, Loudness
+- **Level Meters** -- peak and RMS for every output channel, gain reduction, held true peak
+- **Mini View** -- meters and controls only, 252 px high
 - **Undo/Redo** with full parameter history
 - **Track Link** -- shares this track's spectrum, so the Clashes panel of Advanced EQ and Advanced MB can show where tracks mask each other. Display only
 - **A/B Comparison** -- instantly switch between two parameter snapshots
@@ -31,6 +33,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **Audition** mode -- hear only the limited/clipped portion of the signal
 - **External Sidechain** input for the limiter detection circuit
 - **MIDI Learn** -- assign MIDI CC messages to any continuous parameter
+- **Output Lock** -- step through presets without the level changing
 - **16 Factory Presets** across Mastering, Mixing, Broadcast, and Creative categories
 - **Preset Browser** with search, category filter, and favorites
 - **Hover Help** -- hold your cursor over any control for contextual tooltips
@@ -130,7 +133,7 @@ advanced-limiter/
     │   ├── TransientStage          Transient detection and linking
     │   ├── ReleaseStage            Release envelope with program-dependent mode
     │   ├── TruePeakLimiter         Inter-sample peak limiter
-    │   ├── Oversampler             Up to 16x oversampling
+    │   ├── Oversampler             Up to 32x oversampling
     │   ├── Dithering               Dither and noise shaping
     │   └── DCFilter, SVFFilter     Utility filters
     ├── metering/                   Level, loudness, and true peak metering
@@ -146,17 +149,17 @@ advanced-limiter/
 
 ## Parameters
 
-23 automatable parameters across 7 groups:
+34 automatable parameters across 7 groups:
 
 | Group | Parameters |
 |-------|-----------|
 | **Dynamics** | Input Gain, Output Level, Lookahead, Attack, Release |
-| **Style** | Limiter Style (8 choices) |
-| **Linking** | Transient Link, Release Link |
+| **Style** | Limiter Style (8 choices), Mid/Side |
+| **Linking** | Transient Link, Release Link, Transient Link All, Release Link All, Link Centre, Link LFE |
 | **Detection** | True Peak, DC Filter, External Sidechain |
 | **Dither** | Dither On/Off, Dither Bits, Noise Shape |
-| **Monitoring** | Unity Gain, Audition, Delta, Display Mode, Meter Scale |
-| **Loudness** | Loudness Target, Loudness Time |
+| **Monitoring** | Unity Gain, Audition, Delta, Display Mode, Meter Scale, True Peak Metering, Mini View |
+| **Loudness** | Loudness Target, Custom Target, Loudness Time, Loudness Scale, LU/LUFS, Auto Reset |
 
 ## Tech Stack
 

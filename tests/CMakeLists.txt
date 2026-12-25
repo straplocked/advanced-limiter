@@ -13,6 +13,7 @@ add_executable(AdvancedLimiterTests
     DitherTests.cpp
     ProcessorTests.cpp
     ConformanceTests.cpp
+    FeatureTests.cpp
     SurroundTests.cpp
     Benchmark.cpp
     Screenshots.cpp
@@ -30,3 +31,12 @@ target_compile_definitions(AdvancedLimiterTests PRIVATE
 target_link_libraries(AdvancedLimiterTests PRIVATE AdvancedLimiter pfs_test)
 
 add_test(NAME AdvancedLimiterTests COMMAND AdvancedLimiterTests)
+
+# Documentation screenshot host: opens the real editor in a window and runs the
+# processor on a synthetic loop. Not a test; used by tools/capture_screenshots.sh.
+add_executable(AdvancedLimiterDocShotHost DocShotHost.cpp)
+target_include_directories(AdvancedLimiterDocShotHost PRIVATE
+    $<TARGET_PROPERTY:AdvancedLimiter,INCLUDE_DIRECTORIES>)
+target_compile_definitions(AdvancedLimiterDocShotHost PRIVATE
+    $<TARGET_PROPERTY:AdvancedLimiter,COMPILE_DEFINITIONS>)
+target_link_libraries(AdvancedLimiterDocShotHost PRIVATE AdvancedLimiter)

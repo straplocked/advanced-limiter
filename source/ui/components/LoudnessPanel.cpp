@@ -11,6 +11,8 @@
 
 #include "LoudnessPanel.h"
 #include "../../parameters/ParameterIDs.h"
+#include "../../metering/MeterScales.h"
+#include "../../utils/Constants.h"
 #include <cmath>
 #include <pfs_core/pfs_core.h>
 
@@ -23,6 +25,14 @@ LoudnessPanel::LoudnessPanel (LevelMeterData& md)
     resetButton.setColour (juce::TextButton::textColourOffId, ColourPalette::textDim());
     resetButton.onClick = [this] { if (onResetClicked) onResetClicked(); };
     addAndMakeVisible (resetButton);
+
+    pauseButton.setComponentID ("loudness.pause");
+    pauseButton.setClickingTogglesState (true);
+    pauseButton.setToggleState (meterData.isLoudnessPaused(), juce::dontSendNotification);
+    pauseButton.setColour (juce::TextButton::buttonOnColourId, ColourPalette::loudnessTarget().withAlpha (0.4f));
+    pauseButton.setColour (juce::TextButton::textColourOffId, ColourPalette::textDim());
+    pauseButton.onClick = [this] { meterData.setLoudnessPaused (pauseButton.getToggleState()); };
+    addAndMakeVisible (pauseButton);
 
     startTimerHz (10);
 }
@@ -48,12 +58,18 @@ void LoudnessPanel::timerCallback()
         loudnessTarget = (int) rawTarget->load();
     if (rawCeiling != nullptr)
         ceilingDb = rawCeiling->load();
-    repaint();
+    if (rawCustom != nullptr)
+        customTarget = rawCustom->load();
+    if (isVisible())
+        repaint();
 }
 
 void LoudnessPanel::attachToParameters (juce::AudioProcessorValueTreeState& apvts)
 {
+    parameters = &apvts;
     targetParam = apvts.getParameter (ParamIDs::kLoudnessTarget);
+    rawCustom = apvts.getRawParameterValue (ParamIDs::kLoudnessCustom);
+    customTarget = rawCustom->load();
     rawTarget = apvts.getRawParameterValue (ParamIDs::kLoudnessTarget);
     rawCeiling = apvts.getRawParameterValue (ParamIDs::kOutputLevel);
     if (rawTarget != nullptr)
@@ -74,34 +90,115 @@ void LoudnessPanel::mouseUp (const juce::MouseEvent& e)
         showTargetMenu();
 }
 
-void LoudnessPanel::showTargetMenu()
+void LoudnessPanel::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
-    if (targetParam == nullptr)
-        return;
+    if (targetArea.contains (e.position) && loudnessTarget == LoudnessTargets::kCustom && wheel.deltaY != 0.0f)
+        setParameter (ParamIDs::kLoudnessCustom, customTarget + (wheel.deltaY > 0.0f ? 0.5f : -0.5f));
+}
 
+namespace
+{
+    // Menu item numbers
+    enum { firstTarget = 1, setCustom = 20, firstTime = 30, firstScale = 40, relativeReadings = 50, autoReset, openMeter };
+}
+
+void LoudnessPanel::setParameter (const char* id, float value)
+{
+    if (parameters == nullptr)
+        return;
+    auto* p = parameters->getParameter (id);
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 (value));
+    p->endChangeGesture();
+}
+
+int LoudnessPanel::readChoice (const char* id) const
+{
+    return parameters != nullptr ? juce::roundToInt (parameters->getRawParameterValue (id)->load()) : 0;
+}
+
+juce::PopupMenu LoudnessPanel::createMenu() const
+{
     juce::PopupMenu menu;
     menu.addSectionHeader ("Loudness target");
     for (int i = 0; i < LoudnessTargets::kNumPresets; ++i)
     {
         const auto& p = LoudnessTargets::get (i);
         juce::String text (p.name);
-        if (LoudnessTargets::isActive (i))
-            text << "   max " << juce::String (p.maxTruePeakDb, 0) << " dBTP";
-        menu.addItem (i + 1, text, true, i == loudnessTarget);
+        if (i == LoudnessTargets::kCustom)
+            text << ": " << pfs::ValueText::fixed (customTarget, 1) << " LUFS";
+        else if (LoudnessTargets::isActive (i))
+            text << "   max " << juce::String (p.maxTruePeakDb, p.maxTruePeakDb > -1.0f ? 1 : 0) << " dBTP";
+        menu.addItem (firstTarget + i, text, true, i == loudnessTarget);
     }
+    menu.addItem (setCustom, "Set custom target...");
+    menu.addSeparator();
+
+    juce::PopupMenu time, scale;
+    const auto times = ParamIDs::getLoudnessTimeNames();
+    for (int i = 0; i < times.size(); ++i)
+        time.addItem (firstTime + i, times[i], true, i == readChoice (ParamIDs::kLoudnessTime));
+    const auto scales = ParamIDs::getLoudnessScaleNames();
+    for (int i = 0; i < scales.size(); ++i)
+        scale.addItem (firstScale + i, scales[i], true, i == readChoice (ParamIDs::kLoudnessScale));
+    menu.addSubMenu ("Time scale", time);
+    menu.addSubMenu ("Meter range", scale);
+    menu.addItem (relativeReadings, "Show LU from the target", true, readChoice (ParamIDs::kLoudnessRelative) != 0);
+    menu.addItem (autoReset, "Restart when playback starts", true, readChoice (ParamIDs::kLoudnessAutoReset) != 0);
+    menu.addSeparator();
+    menu.addItem (openMeter, "Large loudness meter", true, readChoice (ParamIDs::kMeterScale) == MeterScales::kLoudness);
+    return menu;
+}
+
+void LoudnessPanel::applyMenuResult (int result)
+{
+    if (result >= firstTarget && result < firstTarget + LoudnessTargets::kNumPresets)
+    {
+        setParameter (ParamIDs::kLoudnessTarget, (float) (result - firstTarget));
+        setLoudnessTarget (result - firstTarget);
+    }
+    else if (result == setCustom)                           askForCustomTarget();
+    else if (result >= firstTime && result < firstTime + 3)   setParameter (ParamIDs::kLoudnessTime, (float) (result - firstTime));
+    else if (result >= firstScale && result < firstScale + 2) setParameter (ParamIDs::kLoudnessScale, (float) (result - firstScale));
+    else if (result == relativeReadings) setParameter (ParamIDs::kLoudnessRelative, 1.0f - (float) readChoice (ParamIDs::kLoudnessRelative));
+    else if (result == autoReset)        setParameter (ParamIDs::kLoudnessAutoReset, 1.0f - (float) readChoice (ParamIDs::kLoudnessAutoReset));
+    else if (result == openMeter)
+        setParameter (ParamIDs::kMeterScale, (float) (readChoice (ParamIDs::kMeterScale) == MeterScales::kLoudness ? Constants::kDefaultMeterScaleIndex
+                                                                                                                  : MeterScales::kLoudness));
+}
+
+void LoudnessPanel::showTargetMenu()
+{
+    if (targetParam == nullptr)
+        return;
 
     juce::Component::SafePointer<LoudnessPanel> safeThis (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (targetArea.toNearestInt())),
-                        [safeThis] (int result)
-                        {
-                            if (safeThis == nullptr || result <= 0 || safeThis->targetParam == nullptr)
-                                return;
-                            auto* param = safeThis->targetParam;
-                            param->beginChangeGesture();
-                            param->setValueNotifyingHost (param->convertTo0to1 ((float) (result - 1)));
-                            param->endChangeGesture();
-                            safeThis->setLoudnessTarget (result - 1);
-                        });
+    createMenu().showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (localAreaToGlobal (targetArea.toNearestInt())),
+                                [safeThis] (int result)
+                                {
+                                    if (safeThis != nullptr)
+                                        safeThis->applyMenuResult (result);
+                                });
+}
+
+void LoudnessPanel::askForCustomTarget()
+{
+    auto* window = new juce::AlertWindow ("Custom loudness target", "Integrated loudness in LUFS, from -36 to -5:", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor ("lufs", pfs::ValueText::fixed (customTarget, 1));
+    window->addButton ("Set", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    window->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+
+    juce::Component::SafePointer<LoudnessPanel> safeThis (this);
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis, window] (int result)
+    {
+        const auto text = window->getTextEditorContents ("lufs").replaceCharacter (',', '.').retainCharacters ("-0123456789.");
+        if (result == 1 && safeThis != nullptr && text.containsAnyOf ("0123456789"))
+        {
+            // "14" means -14
+            safeThis->setParameter (ParamIDs::kLoudnessCustom, -std::abs (text.getFloatValue()));
+            safeThis->applyMenuResult (firstTarget + LoudnessTargets::kCustom);
+        }
+    }), true);
 }
 
 void LoudnessPanel::setLoudnessTarget (int target)
@@ -232,9 +329,10 @@ void LoudnessPanel::paint (juce::Graphics& g)
 
     // Loudness target: clickable label, bar with target marker, gain to target
     {
-        const float right = bounds.getRight() - 33.0f;   // reset button
+        const float right = bounds.getRight() - 70.0f;   // hold and reset
         const bool active = LoudnessTargets::isActive (loudnessTarget);
         const auto& preset = LoudnessTargets::get (loudnessTarget);
+        const float targetLufs = LoudnessTargets::lufs (loudnessTarget, customTarget);
 
         g.setColour (ColourPalette::bevelLight().withAlpha (0.3f));
         g.drawLine (xPos + 2.0f, 6.0f, xPos + 2.0f, textH - 6.0f, 0.5f);
@@ -250,7 +348,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
         const bool specWarning = LoudnessTargets::ceilingExceedsSpec (loudnessTarget, ceilingDb);
         g.setFont (pfs::Fonts::getBody (9.5f));
         g.setColour (specWarning ? ColourPalette::grPeakLabel() : ColourPalette::loudnessTarget());
-        const juce::String label = active ? juce::String (preset.lufs, 0) + " " + preset.shortName
+        const juce::String label = active ? pfs::ValueText::fixed (targetLufs, loudnessTarget == LoudnessTargets::kCustom ? 1 : 0) + " " + preset.shortName
                                           : juce::String ("Target: Off");
         // "!" when the ceiling is above the spec's true-peak maximum
         g.drawFittedText (label + (specWarning ? " !" : "") + juce::String (juce::CharPointer_UTF8 (" \xe2\x96\xbe")),
@@ -259,7 +357,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
 
         if (active)
         {
-            const auto statusNow = LoudnessTargets::status (integrated, preset.lufs);
+            const auto statusNow = LoudnessTargets::status (integrated, targetLufs);
             const juce::Colour statusColour = statusNow == LoudnessTargets::Status::onTarget ? ColourPalette::meterGreen()
                                             : statusNow == LoudnessTargets::Status::above    ? ColourPalette::meterRed()
                                                                                              : ColourPalette::loudnessTarget();
@@ -268,7 +366,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
             const float barW = std::min (96.0f, right - xPos - gainW);
             if (barW >= 40.0f)
             {
-                const float lo = preset.lufs - 12.0f, hi = preset.lufs + 6.0f;
+                const float lo = targetLufs - 12.0f, hi = targetLufs + 6.0f;
                 auto toX = [&] (float lufs) { return xPos + barW * std::clamp ((lufs - lo) / (hi - lo), 0.0f, 1.0f); };
                 const juce::Rectangle<float> bar (xPos, textH * 0.5f - 4.0f, barW, 8.0f);
 
@@ -285,7 +383,7 @@ void LoudnessPanel::paint (juce::Graphics& g)
                     g.fillRect (toX (integrated) - 1.0f, bar.getY() - 1.0f, 2.0f, bar.getHeight() + 2.0f);
                 }
                 // Target marker: line plus a small triangle above it
-                const float tx = toX (preset.lufs);
+                const float tx = toX (targetLufs);
                 g.setColour (ColourPalette::textBright());
                 g.drawLine (tx, bar.getY() - 2.0f, tx, bar.getBottom() + 2.0f, 1.0f);
                 juce::Path tri;
@@ -295,10 +393,10 @@ void LoudnessPanel::paint (juce::Graphics& g)
             }
 
             // Gain to target (input gain change that reaches the integrated target)
-            const auto est = LoudnessTargets::gainToTarget (integrated, preset.lufs, avgGR);
+            const auto est = LoudnessTargets::gainToTarget (integrated, targetLufs, avgGR);
             juce::String gainStr ("---");
             if (est.valid)
-                gainStr = juce::String (est.atLeast ? ">=" : "") + (est.gainDb >= 0.0f ? "+" : "")
+                gainStr = juce::String (! est.atLeast ? "" : est.gainDb < 0.0f ? "<=" : ">=") + (est.gainDb >= 0.0f ? "+" : "")
                           + pfs::ValueText::fixed (est.gainDb, 1) + " dB";
             g.setFont (pfs::Fonts::getBold (10.5f));
             g.setColour (est.valid ? statusColour : ColourPalette::axisText());
@@ -313,4 +411,5 @@ void LoudnessPanel::resized()
     auto bounds = getLocalBounds();
     int btnW = 31;
     resetButton.setBounds (bounds.removeFromRight (btnW).reduced (2, 4));
+    pauseButton.setBounds (bounds.removeFromRight (37).reduced (2, 4));
 }

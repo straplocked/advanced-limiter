@@ -31,10 +31,15 @@ public:
 
     void mouseUp (const juce::MouseEvent& e) override;
     void mouseMove (const juce::MouseEvent& e) override;
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override;
 
     /** Reads the Loudness Target and Output Level parameters on the UI timer,
         and lets a click on the target readout choose a target preset. */
     void attachToParameters (juce::AudioProcessorValueTreeState& apvts);
+
+    /** Target, time scale, meter range and automatic restart. */
+    juce::PopupMenu createMenu() const;
+    void applyMenuResult (int result);
 
     void setLoudnessTarget (int target);   // index into LoudnessTargets::kPresets
     void setLoudnessValues (float m, float s, float i, float range);
@@ -44,6 +49,7 @@ public:
 private:
     LevelMeterData& meterData;
     juce::TextButton resetButton { "Rst" };
+    juce::TextButton pauseButton { "Hold" };
 
     float momentary = -100.0f;
     float shortTerm = -100.0f;
@@ -56,12 +62,18 @@ private:
     float truePeakMax = -100.0f;
     float ceilingDb = 0.0f;
 
+    juce::AudioProcessorValueTreeState* parameters = nullptr;
     juce::RangedAudioParameter* targetParam = nullptr;
+    std::atomic<float>* rawCustom = nullptr;
+    float customTarget = -14.0f;
     std::atomic<float>* rawTarget = nullptr;
     std::atomic<float>* rawCeiling = nullptr;
     juce::Rectangle<float> targetArea;     // clickable target readout (set in paint)
 
     void showTargetMenu();
+    void askForCustomTarget();
+    void setParameter (const char* id, float value);
+    int readChoice (const char* id) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LoudnessPanel)
 };

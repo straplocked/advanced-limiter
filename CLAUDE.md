@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 16x oversampling. Licensed GPL-3.0-or-later.
+Advanced Limiter is a professional brickwall lookahead limiter audio plugin built with **JUCE 8.0.18** and **C++20**. It features 8 limiting styles, true peak detection, EBU R128 loudness metering, and up to 32x oversampling. Licensed GPL-3.0-or-later.
 
 ## Shared code (pfs-core)
 
@@ -43,12 +43,12 @@ Standalone, VST3 (all platforms), AU (macOS), CLAP (optional submodule), AAX (op
 ## Architecture
 
 **Entry points:**
-- `source/PluginProcessor.h/cpp` — JUCE AudioProcessor, owns LimiterEngine + APVTS (23 params)
+- `source/PluginProcessor.h/cpp` — JUCE AudioProcessor, owns LimiterEngine + APVTS (34 params)
 - `source/PluginEditor.h/cpp` — JUCE AudioProcessorEditor, owns all UI components
 
 **Threading model (critical):**
 - **Audio thread**: Lock-free only. No allocations, mutexes, or I/O. Reads params via `std::atomic<float>*`. Publishes meter data via `TripleBuffer`.
-- **UI thread**: 30 Hz timer. Reads meter frames via `TripleBuffer::swapAndCache()`. Updates and repaints components.
+- **UI thread**: 30 Hz timer. Reads meter frames via `TripleBuffer::swapAndCache()`, display history via a lock-free FIFO, and polls the parameters (no listeners from the audio thread). Updates and repaints components.
 - **Parameter bridge**: `LimiterParameterAttachment` provides atomic parameter reads for the audio thread.
 
 **DSP signal flow:**
@@ -62,13 +62,13 @@ Input → Gain → [M/S] → DC Filter → Oversample↑ → LimiterCore → Ove
 - `LimiterStyle` — 8 table-driven style behaviors
 - `TruePeakLimiter` — final brickwall stage (8x true-peak or sample-peak), constant latency
 - `TruePeakDetector` — ITU-R BS.1770-4 4x detector (metering)
-- `Oversampler` — 1x–16x linear-phase wrapper (integer latency, preallocated)
+- `Oversampler` — 1x–32x linear-phase wrapper (integer latency, preallocated)
 
 **UI layout** (`source/ui/`):
 - `HeaderToolbar` (40px) — title, undo/redo, A/B, presets, delta
 - `InputGainStrip` (50px) — vertical gain fader
 - `LimiterDisplay` — scrolling waveform (center)
-- `LevelMeterComponent` (110px) — 5-bar vertical meter
+- `LevelMeterComponent` (110px) — level / loudness meters, one bar per output channel
 - `BottomControlStrip` (154px) — knobs and buttons in 2 rows
 
 ## Source Layout
@@ -113,7 +113,7 @@ void process( juce::AudioBuffer<float>& buffer );
 
 ## How to Add Things
 
-**New parameter**: ParameterIDs.h → Constants.h → ParameterLayout.cpp → LimiterParameterAttachment.h → use in LimiterEngine
+**New parameter** (append it; add it to `isGlobal` in PresetManager.cpp if presets must leave it alone): ParameterIDs.h → Constants.h → ParameterLayout.cpp → LimiterParameterAttachment.h → use in LimiterEngine
 
 **New limiter style**: LimiterStyle.h (enum + behavior) → ParameterIDs.h (name) → Constants.h (kNumStyles)
 

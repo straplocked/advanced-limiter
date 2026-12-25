@@ -30,6 +30,7 @@ public:
     void presetChanged() override;
 
     std::function<void()> onPresetNameClicked;
+    std::function<void (juce::Component& button)> onViewClicked;
 
 private:
     AdvancedLimiterProcessor& processor;
@@ -50,12 +51,15 @@ private:
     juce::TextButton abButton { "A" };
     juce::TextButton copyABButton { "A>B" };
     juce::TextButton midiLearnButton { "MIDI" };
+    juce::TextButton bypassButton { "Bypass" };
+    juce::TextButton viewButton { "View" };
 
     // APVTS attachments
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> deltaAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> deltaAttachment, bypassAttachment;
 
-    void showPresetMenu();
+    void showSaveMenu();
     void showSaveDialog();
+    void updateABText();
     void updatePresetName();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HeaderToolbar)

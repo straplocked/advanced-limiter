@@ -44,7 +44,7 @@ HeaderToolbar::HeaderToolbar (AdvancedLimiterProcessor& p)
     addAndMakeVisible (presetNameButton);
 
     setupIconButton (saveButton, "header.savePreset");
-    saveButton.onClick = [this] { showSaveDialog(); };
+    saveButton.onClick = [this] { showSaveMenu(); };
 
     updatePresetName();
 
@@ -62,14 +62,14 @@ HeaderToolbar::HeaderToolbar (AdvancedLimiterProcessor& p)
     abButton.onClick = [this]
     {
         processor.toggleAB();
-        abButton.setButtonText (processor.isStateA() ? "A" : "B");
+        updateABText();
     };
     addAndMakeVisible (abButton);
 
     copyABButton.setComponentID ("header.copyAB");
     copyABButton.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     copyABButton.setColour (juce::TextButton::textColourOffId, ColourPalette::textDim());
-    copyABButton.onClick = [this] { processor.copyAtoB(); };
+    copyABButton.onClick = [this] { processor.copyToOtherSlot(); };
     addAndMakeVisible (copyABButton);
 
     // Delta listen mode
@@ -138,6 +138,25 @@ HeaderToolbar::HeaderToolbar (AdvancedLimiterProcessor& p)
         }
     };
     addAndMakeVisible (midiLearnButton);
+
+    bypassButton.setComponentID ("header.bypass");
+    bypassButton.setClickingTogglesState (true);
+    bypassButton.setColour (juce::TextButton::textColourOffId, ColourPalette::textDim());
+    bypassButton.setColour (juce::TextButton::buttonOnColourId, ColourPalette::meterRed().withAlpha (0.35f));
+    addAndMakeVisible (bypassButton);
+    bypassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
+        apvts, ParamIDs::kBypass, bypassButton);
+
+    setupIconButton (viewButton, "header.view");
+    viewButton.onClick = [this] { if (onViewClicked) onViewClicked (viewButton); };
+
+    updateABText();
+}
+
+void HeaderToolbar::updateABText()
+{
+    abButton.setButtonText (processor.isStateA() ? "A" : "B");
+    copyABButton.setButtonText (processor.isStateA() ? "A>B" : "B>A");
 }
 
 HeaderToolbar::~HeaderToolbar()
@@ -196,7 +215,11 @@ void HeaderToolbar::resized()
 
     bounds.removeFromLeft (9);
 
-    // === Right side: MIDI, Delta ===
+    // === Right side: View, MIDI, Delta, Bypass ===
+    auto viewArea = bounds.removeFromRight (40);
+    viewButton.setBounds (viewArea.withHeight (btnH).withCentre (viewArea.getCentre()));
+    bounds.removeFromRight (4);
+
     auto midiArea = bounds.removeFromRight (40);
     midiLearnButton.setBounds (midiArea.withHeight (btnH).withCentre (midiArea.getCentre()));
     bounds.removeFromRight (4);
@@ -204,6 +227,10 @@ void HeaderToolbar::resized()
     auto deltaArea = bounds.removeFromRight (44);
     deltaButton.setBounds (deltaArea.withHeight (btnH).withCentre (deltaArea.getCentre()));
     bounds.removeFromRight (4);
+
+    auto bypassArea = bounds.removeFromRight (54);
+    bypassButton.setBounds (bypassArea.withHeight (btnH).withCentre (bypassArea.getCentre()));
+    bounds.removeFromRight (6);
 
     // === Center: preset navigation ===
     auto presetBounds = bounds;
@@ -228,68 +255,31 @@ void HeaderToolbar::resized()
 void HeaderToolbar::presetChanged() { updatePresetName(); }
 void HeaderToolbar::updatePresetName() { presetNameButton.setButtonText (presetManager.getCurrentPresetName()); }
 
-void HeaderToolbar::showPresetMenu()
+void HeaderToolbar::showSaveMenu()
 {
     juce::PopupMenu menu;
-    auto categories = presetManager.getCategories();
-    auto& allPresets = presetManager.getAllPresets();
-
-    auto favIndices = presetManager.getFavoriteIndices();
-    if (! favIndices.empty())
-    {
-        juce::PopupMenu favMenu;
-        for (int i : favIndices)
-        {
-            bool isCurrent = (i == presetManager.getCurrentPresetIndex());
-            favMenu.addItem (i + 1, allPresets[(size_t) i].name, true, isCurrent);
-        }
-        menu.addSubMenu ("Favorites", favMenu);
-        menu.addSeparator();
-    }
-
-    for (auto& category : categories)
-    {
-        juce::PopupMenu subMenu;
-        for (int i = 0; i < (int) allPresets.size(); ++i)
-        {
-            if (allPresets[(size_t) i].category == category)
-            {
-                bool isCurrent = (i == presetManager.getCurrentPresetIndex());
-                juce::String label = allPresets[(size_t) i].name;
-                if (allPresets[(size_t) i].isFavorite)
-                    label = "* " + label;
-                subMenu.addItem (i + 1, label, true, isCurrent);
-            }
-        }
-        menu.addSubMenu (category, subMenu);
-    }
-
+    menu.addItem (1, "Save as preset...");
+    menu.addItem (6, "Lock gain and output when loading presets", true, presetManager.isOutputLocked());
     menu.addSeparator();
-    menu.addItem (-1, "Save Preset...");
+    menu.addItem (2, "Copy settings");
+    menu.addItem (3, "Paste settings");
+    menu.addSeparator();
+    menu.addItem (4, "Start new instances with these settings");
+    menu.addItem (5, "Start new instances with the factory settings", presetManager.hasUserDefault());
 
-    auto idx = presetManager.getCurrentPresetIndex();
-    if (idx >= 0 && idx < (int) allPresets.size())
+    juce::Component::SafePointer<HeaderToolbar> safe (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&saveButton), [safe] (int result)
     {
-        juce::String favLabel = allPresets[(size_t) idx].isFavorite
-            ? "Remove from Favorites" : "Add to Favorites";
-        menu.addItem (-3, favLabel);
-    }
-
-    if (idx >= 0 && idx < (int) allPresets.size() && ! allPresets[(size_t) idx].isFactory)
-        menu.addItem (-2, "Delete \"" + allPresets[(size_t) idx].name + "\"");
-
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetNameButton),
-        [this] (int result)
-        {
-            if (result == -1)
-                showSaveDialog();
-            else if (result == -2)
-                presetManager.deleteUserPreset (presetManager.getCurrentPresetIndex());
-            else if (result == -3)
-                presetManager.toggleFavorite (presetManager.getCurrentPresetIndex());
-            else if (result > 0)
-                presetManager.applyPreset (result - 1);
-        });
+        if (safe == nullptr)
+            return;
+        auto& presets = safe->presetManager;
+        if (result == 1)      safe->showSaveDialog();
+        else if (result == 2) presets.copySettings();
+        else if (result == 3) presets.pasteSettings();
+        else if (result == 4) presets.saveUserDefault();
+        else if (result == 5) presets.clearUserDefault();
+        else if (result == 6) presets.setOutputLocked (! presets.isOutputLocked());
+    });
 }
 
 void HeaderToolbar::showSaveDialog()

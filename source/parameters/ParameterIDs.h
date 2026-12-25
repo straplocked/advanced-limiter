@@ -13,6 +13,7 @@
 
 #include <juce_core/juce_core.h>
 #include "../metering/LoudnessTargets.h"
+#include "../metering/MeterScales.h"
 
 namespace ParamIDs
 {
@@ -40,6 +41,16 @@ namespace ParamIDs
     constexpr const char* kLoudnessTime  = "loudness_time";
     constexpr const char* kChannelMode   = "channel_mode";
     constexpr const char* kBypass        = "bypass";
+    constexpr const char* kTransientLinkAll = "transient_link_all";
+    constexpr const char* kReleaseLinkAll   = "release_link_all";
+    constexpr const char* kLinkCentre       = "link_centre";
+    constexpr const char* kLinkLFE          = "link_lfe";
+    constexpr const char* kTruePeakMeter    = "tp_metering";
+    constexpr const char* kLoudnessCustom   = "loudness_custom";
+    constexpr const char* kLoudnessScale    = "loudness_scale";
+    constexpr const char* kLoudnessRelative = "loudness_relative";
+    constexpr const char* kLoudnessAutoReset = "loudness_auto_reset";
+    constexpr const char* kCompactMode      = "compact_mode";
 
     inline juce::StringArray getStyleNames()
     {
@@ -48,7 +59,7 @@ namespace ParamIDs
 
     inline juce::StringArray getOversamplingNames()
     {
-        return { "1x", "2x", "4x", "8x", "16x" }; // JUCE dsp::Oversampling tops out at 16x
+        return { "1x", "2x", "4x", "8x", "16x", "32x" };
     }
 
     inline juce::StringArray getDitherBitNames()
@@ -63,12 +74,15 @@ namespace ParamIDs
 
     inline juce::StringArray getDisplayModeNames()
     {
-        return { "SlowDown", "Fast", "Slow", "Infinite", "Off" };
+        return { "Slow Down", "Fast", "Slow", "Infinite", "Off" };
     }
 
     inline juce::StringArray getMeterScaleNames()
     {
-        return { "16 dB", "32 dB", "48 dB", "K-12", "K-14", "K-20" };
+        juce::StringArray names;
+        for (const auto& scale : MeterScales::kScales)
+            names.add (scale.name);
+        return names;
     }
 
     inline juce::StringArray getLoudnessTargetNames()
@@ -82,5 +96,10 @@ namespace ParamIDs
     inline juce::StringArray getLoudnessTimeNames()
     {
         return { "Momentary", "Short Term", "Integrated" };
+    }
+
+    inline juce::StringArray getLoudnessScaleNames()
+    {
+        return { "+9 LU", "+18 LU" };
     }
 }

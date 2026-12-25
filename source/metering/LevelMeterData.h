@@ -17,8 +17,12 @@
 #include "LoudnessMeter.h"
 #include "LoudnessRangeMeter.h"
 #include "TruePeakMeter.h"
+#include "ScrollingLevelHistory.h"
+#include "../dsp/ChannelConfig.h"
 #include <array>
 #include <atomic>
+#include <cstdint>
+#include <vector>
 
 /**
  * @file LevelMeterData.h
@@ -40,6 +44,30 @@ struct LimiterMeterFrame
     float shortTermLUFS = -100.0f;
     float integratedLUFS = -100.0f;
     float lra = 0.0f;
+
+    float momentaryMax = -100.0f;       // since the last reset
+    float shortTermMax = -100.0f;
+
+    // Meters with a fall time, so that no peak between two frames gets lost
+    float inputMeterL = Constants::kMeterMinDB;
+    float inputMeterR = Constants::kMeterMinDB;
+    float grMeter = 0.0f;
+
+    // Per output channel
+    using PerChannel = std::array<float, ChannelConfig::kMaxChannels>;
+    int numChannels = 2;
+    std::array<int, ChannelConfig::kMaxChannels> channelType {};    // juce::AudioChannelSet::ChannelType
+    PerChannel outputMeter = filled (Constants::kMeterMinDB);
+    PerChannel outputRms = filled (Constants::kMeterMinDB);         // 300 ms; a full-scale sine reads 0 dB
+    PerChannel outputTruePeak = filled (-100.0f);                   // highest since the last reset
+    PerChannel outputPeak = filled (-100.0f);
+
+    static PerChannel filled (float value)
+    {
+        PerChannel a;
+        a.fill (value);
+        return a;
+    }
 
     // GR statistics
     float peakGR = 0.0f;       // Most extreme GR seen (dB, <= 0)
@@ -66,6 +94,26 @@ public:
     void resetLoudness();
     /** Thread-safe (callable from the UI): the reset happens on the next audio block. */
     void resetStatistics();
+    /** Only the highest peaks. Thread-safe, like the others. */
+    void resetPeaks() { peakResetRequested.store (true); }
+
+    /** Holds the loudness measurement: nothing is added until it goes on. */
+    void setLoudnessPaused (bool shouldPause) { loudnessPaused.store (shouldPause); }
+    bool isLoudnessPaused() const             { return loudnessPaused.load(); }
+
+    /** Counts loudness resets, so that the display can start over with them. */
+    int getLoudnessResetCount() const { return loudnessResetCount.load(); }
+
+    /** Audio thread, after every block: writes the display history. */
+    void advanceHistory (int numSamples);
+
+    /** UI thread: calls `consume (point)` for everything new in the history. */
+    template <typename Consumer>
+    void readHistory (Consumer&& consume)
+    {
+        const auto scope = historyFifo.read (historyFifo.getNumReady());
+        scope.forEach ([&] (int index) { consume (historyPoints[(size_t) index]); });
+    }
 
     pfs::TripleBuffer<LimiterMeterFrame>& getBuffer() { return meterBuffer; }
 
@@ -87,6 +135,7 @@ private:
     float computePeakDB (const float* data, int numSamples) const;
     void peaksOf (const juce::AudioBuffer<float>& buffer, float& left, float& right) const;
     bool surroundTruePeak = false;
+    float fallPerBlock (float dbPerSecond, int numSamples) const { return dbPerSecond * (float) numSamples / (float) currentSampleRate; }
 
     pfs::TripleBuffer<LimiterMeterFrame> meterBuffer;
     LimiterMeterFrame currentFrame;
@@ -97,6 +146,9 @@ private:
     // Resets requested from the UI thread are performed on the audio thread
     std::atomic<bool> loudnessResetRequested { false };
     std::atomic<bool> statisticsResetRequested { false };
+    std::atomic<bool> peakResetRequested { false };
+    std::atomic<bool> loudnessPaused { false };
+    std::atomic<int> loudnessResetCount { 0 };
     void handlePendingResets();
 
     double currentSampleRate = 44100.0;
@@ -105,4 +157,15 @@ private:
     float accumulatedPeakGR = 0.0f;
     float accumulatedAvgGR = 0.0f;
     int accumulatedClipCount = 0;
+
+    int numMeterChannels = 2;
+    std::array<int, ChannelConfig::kMaxChannels> channelTypes {};
+    std::array<float, ChannelConfig::kMaxChannels> meanSquare {};
+
+    // Display history: one point per 10 ms, handed over without locks. When
+    // nobody reads it, new points are dropped.
+    juce::AbstractFifo historyFifo { 2048 };
+    std::vector<ScrollingHistoryPoint> historyPoints = std::vector<ScrollingHistoryPoint> (2048);
+    ScrollingHistoryPoint pendingPoint;
+    double historyPhase = 0.0;
 };

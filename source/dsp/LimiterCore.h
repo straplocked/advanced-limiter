@@ -37,6 +37,11 @@ public:
                            float transientLink, float releaseLink,
                            float ceilingDB, LimiterStyle style);
 
+    /** Surround: how far the linking reaches. The two link amounts above link
+        the channels of a group (left with right); these take it from there (0)
+        to all channels (100, the default). The LFE can stay out of it. */
+    void setSurroundLink (const ChannelConfig::LinkGroups& groups, float transientAll, float releaseAll, bool linkLFE);
+
     /** Ceiling only (used for smoothed ceiling moves between parameter updates). */
     void setCeiling (float ceilingDB);
 
@@ -67,6 +72,15 @@ private:
     float ceilingLinear = 0.966f;
     float transientLinkAmount = 1.0f;
     float releaseLinkAmount = 1.0f;
+
+    ChannelConfig::LinkGroups linkGroups;
+    float transientAllAmount = 1.0f;
+    float releaseAllAmount = 1.0f;
+    bool lfeLinked = true;
+    bool groupedLink = false;       // anything but "all channels alike"
+    using Reductions = std::array<float, ChannelConfig::kMaxChannels>;
+    void linkInGroups (Reductions& reduction, int numChannels, float amount, float allAmount) const;
+
     LimiterStyleBehavior styleBehavior = getStyleBehavior (LimiterStyle::Transparent);
     int delay = 0;
 

@@ -52,6 +52,8 @@ public:
         return peakValue;
     }
 
+    float getHold() const { return peakValue; }
+
 private:
     float peakValue = Constants::kMeterMinDB;
     int holdCounter = 0;

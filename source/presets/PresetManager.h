@@ -13,6 +13,8 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "PresetData.h"
+#include <atomic>
+#include <functional>
 #include <vector>
 
 class PresetManager
@@ -36,6 +38,24 @@ public:
     void rescanUserPresets();
     juce::File getUserPresetsDirectory() const;
 
+    // Settings on the clipboard, to carry them to another instance
+    void copySettings() const;
+    bool pasteSettings();
+
+    // The settings a new instance starts with
+    bool saveUserDefault() const;
+    void clearUserDefault() const;
+    bool hasUserDefault() const;
+    void applyUserDefault();
+
+    // Locked: loading a preset leaves Input Gain and Output Level as they are
+    void setOutputLocked (bool locked) { outputLocked = locked; }
+    bool isOutputLocked() const        { return outputLocked; }
+
+    // Runs preset loads, so that the owner can make each one undo step
+    using UndoableChangeHandler = std::function<void (const std::function<void()>&)>;
+    void setUndoableChangeHandler (UndoableChangeHandler handler) { undoableChange = std::move (handler); }
+
     // Enhanced browser features
     void toggleFavorite (int presetIndex);
     bool isFavorite (int presetIndex) const;
@@ -55,11 +75,19 @@ private:
     juce::AudioProcessorValueTreeState& apvts;
     std::vector<Preset> allPresets;
     int currentIndex = -1;
+    std::atomic<bool> outputLocked { false };
+    UndoableChangeHandler undoableChange;
 
     juce::ListenerList<Listener> listeners;
 
     void rebuildPresetList();
     std::vector<Preset> loadUserPresetsFromDisk() const;
+    bool isGlobal (const juce::String& parameterID) const;
+    static bool isMonitoring (const juce::String& parameterID);
+    static void setParameter (juce::RangedAudioParameter& parameter, float normalised);
+    bool applySettingsXml (const juce::XmlElement& xml, bool withGlobals);
+    void asOneStep (const std::function<void()>& change);
+    juce::File getUserDefaultFile() const;
     void resetToDefaults();
     void applyPresetData (const LimiterPresetData& data);
     void applyUserPresetFromFile (const juce::File& file);

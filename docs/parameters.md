@@ -1,6 +1,6 @@
 # Parameters
 
-Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProcessorValueTreeState`.
+Advanced Limiter has 34 automatable parameters managed through JUCE's `AudioProcessorValueTreeState`.
 
 ## Parameter Table
 
@@ -29,6 +29,21 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | `loudness_target` | Loudness Target | Choice | 0-4 | 0 | -- |
 | `loudness_time` | Loudness Time | Choice | 0-2 | 0 | -- |
 | `bypass` | Bypass | Bool | off/on | off | -- |
+| `channel_mode` | Channel Mode | Choice | L/R, M/S | L/R | -- |
+| `transient_link_all` | Transient Link All | Float | 0 to 100 | 100 | % |
+| `release_link_all` | Release Link All | Float | 0 to 100 | 100 | % |
+| `link_centre` | Link Centre | Bool | off/on | off | -- |
+| `link_lfe` | Link LFE | Bool | off/on | on | -- |
+| `tp_metering` | True Peak Metering | Bool | off/on | on | -- |
+| `loudness_custom` | Custom Loudness Target | Float | -36 to -5 | -14 | LUFS |
+| `loudness_scale` | Loudness Scale | Choice | +9, +18 LU | +9 | -- |
+| `loudness_relative` | Relative Loudness | Bool | LUFS/LU | LUFS | -- |
+| `loudness_auto_reset` | Loudness Auto Reset | Bool | off/on | off | -- |
+| `compact_mode` | Mini View | Bool | off/on | off | -- |
+
+The surround linking parameters have no effect in mono and stereo. Presets
+leave the monitoring, metering, view, oversampling, dither and sidechain switch
+parameters alone (`isGlobal` in `PresetManager.cpp`).
 
 ## Choice Parameter Values
 
@@ -73,16 +88,13 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | 2 | 4x |
 | 3 | 8x |
 | 4 | 16x |
+| 5 | 32x |
 
 ### Display Mode (`display_mode`)
 
 | Value | Name | Description |
 |-------|------|-------------|
-| 0 | SlowDown | 4x decimation, extended time view |
-| 1 | Fast | 1:1, real-time scrolling |
-| 2 | Slow | 2x decimation |
-| 3 | Infinite | No decay, peaks hold |
-| 4 | Off | Display disabled |
+@@MODES@@
 
 ### Meter Scale (`meter_scale`)
 
@@ -94,6 +106,9 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | 3 | K-12 |
 | 4 | K-14 |
 | 5 | K-20 |
+| 6 | Loudness |
+
+The K scales put their 0 at -12, -14 or -20 dBFS.
 
 ### Loudness Target (`loudness_target`)
 
@@ -104,6 +119,8 @@ Advanced Limiter has 23 automatable parameters managed through JUCE's `AudioProc
 | 2 | -16 LUFS (Apple Music) | -1 dBTP |
 | 3 | -14 LUFS (Spotify / YouTube) | -1 dBTP |
 | 4 | -24 LKFS (ATSC A/85) | -2 dBTP |
+| 5 | -9 LUFS (CD / club) | -0.1 dBTP |
+| 6 | Custom (`loudness_custom`) | -1 dBTP |
 
 The table lives in `source/metering/LoudnessTargets.h`. Its order is saved
 state (APVTS stores the choice index), so new targets are only ever appended.

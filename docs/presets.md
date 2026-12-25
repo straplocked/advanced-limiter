@@ -59,6 +59,13 @@ User presets are saved to the platform-appropriate Application Support directory
 | Windows | `%APPDATA%/AdvancedLimiter/Presets/` |
 | Linux | `~/.config/AdvancedLimiter/Presets/` |
 
+## What a preset changes
+
+Presets set the sound. Metering, monitoring, view, oversampling, dither and the
+external sidechain switch stay as they are. With "Lock output" (save menu) the
+input gain and output level stay too. The same menu copies and pastes all settings
+between instances and stores the current settings as the default for new ones.
+
 ## Preset Metadata
 
 The `PresetMetadataStore` tracks per-user metadata (favorites) separately from preset files, stored as a JSON file alongside user presets. This allows favorites to persist across factory preset updates.

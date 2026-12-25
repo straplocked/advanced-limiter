@@ -15,40 +15,62 @@
 #include "../../metering/LevelMeterData.h"
 #include "../../metering/PeakHoldCalculator.h"
 #include "../LookAndFeel/ColourPalette.h"
-#include <pfs_core/pfs_core.h>
+#include <array>
+#include <functional>
 
+// Input, output (one bar per channel, with peak and RMS) and gain reduction.
+// On the Loudness scale the input makes room for a loudness meter.
 class LevelMeterComponent : public juce::Component,
-                            public juce::Timer
+                            public juce::SettableTooltipClient
 {
 public:
-    explicit LevelMeterComponent (LevelMeterData& meterData);
-    ~LevelMeterComponent() override;
+    LevelMeterComponent();
 
     void paint (juce::Graphics& g) override;
-    void resized() override;
-    void timerCallback() override;
+    void mouseUp (const juce::MouseEvent& e) override;
+    void mouseMove (const juce::MouseEvent& e) override;
 
-    void setMeterScale (int scale);
+    void setFrame (const LimiterMeterFrame& newFrame);
+    void setMeterScale (int scale);         // MeterScales
+
+    struct Settings
+    {
+        float ceiling = 0.0f;
+        bool truePeak = true;               // the peak number and marks show true peaks
+        bool unityGain = false;             // meters turn yellow
+        int loudnessTime = 0;               // 0 momentary, 1 short term, 2 integrated
+        float loudnessRange = 9.0f;         // LU above the target
+        bool relative = false;              // LU from the target instead of LUFS
+        float target = -23.0f;
+    };
+    void setSettings (const Settings& newSettings) { settings = newSettings; }
+
+    std::function<void()> onPeakReset;
+    std::function<void()> onPeakTypeClicked;
+
+    /** Highest peak of all channels since the last reset. */
+    float getHighestPeak() const;
 
 private:
-    LevelMeterData& meterData;
+    using Area = juce::Rectangle<float>;
+
     int meterScale = 1;
+    LimiterMeterFrame frame;
+    Settings settings;
+    std::array<PeakHoldCalculator, ChannelConfig::kMaxChannels> peakHold;
+    Area peakArea, peakTypeArea;
 
-    // Smoothed values
-    float smoothInputL = -60.0f, smoothInputR = -60.0f;
-    float smoothOutputL = -60.0f, smoothOutputR = -60.0f;
-    float smoothGR = 0.0f;
-    float truePeakL = -60.0f, truePeakR = -60.0f;
-
-    // Peak hold
-    PeakHoldCalculator peakHoldInputL, peakHoldInputR;
-    PeakHoldCalculator peakHoldOutputL, peakHoldOutputR;
-
-    void drawMeterBar (juce::Graphics& g, juce::Rectangle<float> area,
-                       float valueDB, float peakDB, bool isGR);
-    void drawTruePeakMarker (juce::Graphics& g, juce::Rectangle<float> area, float tpDB);
-    float getScaleRange() const;
-    float dbToY (float db, float height) const;
+    float levelToY (float dB, Area area) const;
+    juce::Colour levelColour (float dB) const;
+    void drawLevelBar (juce::Graphics& g, Area area, float peak, float rms);
+    void drawOutputs (juce::Graphics& g, Area area, bool named);
+    void drawReduction (juce::Graphics& g, Area area);
+    void drawScaleLabels (juce::Graphics& g, Area area);
+    void drawPeakReadout (juce::Graphics& g, Area area);
+    void drawLoudnessNumbers (juce::Graphics& g, Area area);
+    void drawLoudnessMeter (juce::Graphics& g, Area area);
+    float currentLoudness() const;
+    juce::String loudnessText (float lufs) const;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LevelMeterComponent)
 };

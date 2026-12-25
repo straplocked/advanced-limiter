@@ -10,51 +10,65 @@
  */
 
 #include "ScrollingLevelHistory.h"
-#include <algorithm>
 
-void ScrollingLevelHistory::prepare (int historySize)
+ScrollingLevelHistory::ScrollingLevelHistory()
 {
-    size = historySize;
-    buffer.resize ((size_t) size);
-    reset();
+    recent.resize ((size_t) kRecentSize);
+    overview.resize ((size_t) kOverviewSize);
 }
 
 void ScrollingLevelHistory::reset()
 {
-    std::fill (buffer.begin(), buffer.end(), ScrollingHistoryPoint {});
-    writePos = 0;
-    count = 0;
+    total = 0;
+    resetOverview();
+}
+
+void ScrollingLevelHistory::resetOverview()
+{
+    overviewCount = 0;
+    overviewStride = 1;
+    overviewFill = 0;
 }
 
 void ScrollingLevelHistory::push (const ScrollingHistoryPoint& point)
 {
-    if (size <= 0)
-        return;
+    recent[(size_t) (total % kRecentSize)] = point;
+    ++total;
 
-    buffer[(size_t) writePos] = point;
-    writePos = (writePos + 1) % size;
-
-    if (count < size)
-        count++;
+    if (overviewFill == 0)
+    {
+        if (overviewCount == kOverviewSize)
+        {
+            // Full: every two steps become one
+            for (int i = 0; i < kOverviewSize / 2; ++i)
+            {
+                auto merged = overview[(size_t) (2 * i)];
+                merged.merge (overview[(size_t) (2 * i + 1)]);
+                overview[(size_t) i] = merged;
+            }
+            overviewCount = kOverviewSize / 2;
+            overviewStride *= 2;
+        }
+        overview[(size_t) overviewCount++] = point;
+    }
+    else
+    {
+        overview[(size_t) (overviewCount - 1)].merge (point);
+    }
+    if (++overviewFill >= overviewStride)
+        overviewFill = 0;
 }
 
-ScrollingHistoryPoint ScrollingLevelHistory::getPoint (int index) const
+bool ScrollingLevelHistory::getRecent (int64_t newestAge, int64_t oldestAge, ScrollingHistoryPoint& result) const
 {
-    if (size <= 0 || count <= 0 || index < 0 || index >= count)
-        return {};
+    const int64_t available = std::min<int64_t> (total, kRecentSize);
+    newestAge = std::max<int64_t> (0, newestAge);
+    oldestAge = std::min (available, std::max (oldestAge, newestAge + 1));
+    if (newestAge >= available)
+        return false;
 
-    // Oldest point is at (writePos - count) wrapped
-    int oldest = (writePos - count + size) % size;
-    int idx = (oldest + index) % size;
-    return buffer[(size_t) idx];
-}
-
-ScrollingHistoryPoint ScrollingLevelHistory::getPointFromEnd (int offsetFromEnd) const
-{
-    if (size <= 0 || count <= 0 || offsetFromEnd < 0 || offsetFromEnd >= count)
-        return {};
-
-    // Newest point is at (writePos - 1) wrapped
-    int idx = (writePos - 1 - offsetFromEnd + size * 2) % size;
-    return buffer[(size_t) idx];
+    result = recent[(size_t) ((total - oldestAge) % kRecentSize)];
+    for (int64_t age = oldestAge - 1; age > newestAge; --age)
+        result.merge (recent[(size_t) ((total - age) % kRecentSize)]);
+    return true;
 }

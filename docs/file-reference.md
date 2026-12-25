@@ -6,7 +6,7 @@
 | File | Description |
 |------|-------------|
 | `PluginProcessor.h/cpp` | JUCE AudioProcessor. Entry point for audio processing, state save/restore, parameter layout creation. |
-| `PluginEditor.h/cpp` | JUCE AudioProcessorEditor. Creates and lays out all UI components. Listens for display parameter changes. |
+| `PluginEditor.h/cpp` | JUCE AudioProcessorEditor. Creates and lays out all UI components. Polls the parameters the display depends on. |
 
 ### `dsp/` -- DSP Engine
 | File | Description |
@@ -18,7 +18,7 @@
 | `ReleaseStage.h/cpp` | Release envelope with optional program-dependent adaptive behavior. |
 | `TruePeakLimiter.h/cpp` | Post-oversampler true peak safety limiter. |
 | `TruePeakDetector.h` | 4x polyphase oversampled inter-sample peak detector. |
-| `Oversampler.h/cpp` | Wrapper around JUCE `dsp::Oversampling` (1x to 16x, linear-phase, integer latency). |
+| `Oversampler.h/cpp` | Wrapper around JUCE `dsp::Oversampling` (1x to 32x, linear-phase, integer latency). |
 | `Dithering.h/cpp` | TPDF dither with 4 noise shaping modes and configurable target bit depth. |
 | `DCFilter.h` | Simple 5 Hz first-order high-pass filter. |
 | `SVFFilter.h/cpp` | Cytomic TPT state-variable filter. |
@@ -32,7 +32,8 @@
 | `LoudnessRangeMeter.h` | LRA (Loudness Range) calculation. |
 | `TruePeakMeter.h/cpp` | True peak measurement for metering display. |
 | `PeakHoldCalculator.h` | Peak hold with configurable hold time and decay rate. |
-| `ScrollingLevelHistory.h/cpp` | Circular buffer for scrolling display history points. |
+| `ScrollingLevelHistory.h/cpp` | Display history: the last two minutes in full, the whole pass in an overview that halves its resolution when full. |
+| `MeterScales.h` | Range, zero point and grid of every meter scale. |
 
 ### `analyzer/`
 | File | Description |
@@ -44,6 +45,7 @@
 |------|-------------|
 | `ParameterIDs.h` | All parameter ID constants and choice name arrays. |
 | `ParameterLayout.h/cpp` | APVTS parameter layout creation with ranges and defaults. |
+| `ParameterUndo.h` | Undo history of what the user changed (no host automation). |
 | `LimiterParameterAttachment.h` | Atomic parameter reader for lock-free audio thread access. |
 
 ### `presets/` -- Preset System
@@ -65,7 +67,9 @@
 | `HeaderToolbar.h/cpp` | Top toolbar: title, presets, undo/redo, A/B, delta, MIDI learn. |
 | `InputGainStrip.h/cpp` | Vertical input gain fader strip on the left side. |
 | `LimiterDisplay.h/cpp` | Scrolling waveform display with input/output/GR visualization. |
-| `LevelMeterComponent.h/cpp` | 5-bar vertical level meter with peak hold and true peak markers. |
+| `LevelMeterComponent.h/cpp` | Peak / RMS bars per channel, loudness scale, gain reduction. |
+| `CompactMeters.h` | Meters of the mini view. |
+| `Knob.h` | Knob with text entry, reset, fine moves and MIDI learn. |
 | `LoudnessPanel.h/cpp` | Loudness readout overlay (M/S/I LUFS, LRA, target indicator). |
 | `BottomControlStrip.h/cpp` | Two-row control panel with knobs, toggle buttons, and combo boxes. |
 | `PresetBrowserPanel.h` | Preset browser overlay with search, filter, and favorites. |

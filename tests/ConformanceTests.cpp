@@ -24,7 +24,8 @@ namespace
         c.category = "AdvancedLimiter";
         c.create = [] { return std::make_unique<AdvancedLimiterProcessor>(); };
         c.layouts = { ChannelConfig::defaultLayout (1), ChannelConfig::defaultLayout (2),
-                      ChannelConfig::defaultLayout (6), ChannelConfig::defaultLayout (10) };
+                      ChannelConfig::defaultLayout (6), ChannelConfig::defaultLayout (10),
+                      ChannelConfig::defaultLayout (16) };
 
         // The kit's level is well below the ceiling, so nothing limits.
         auto neutral = [] (float lookaheadMs, int oversampling, bool truePeak)
@@ -39,7 +40,8 @@ namespace
         c.neutral = { { "true peak", neutral (2.0f, 0, true) },
                       { "sample peak", neutral (0.05f, 0, false) },
                       { "lookahead 5 ms + 4x", neutral (5.0f, 2, true) },
-                      { "16x", neutral (1.0f, 4, true) } };
+                      { "16x", neutral (1.0f, 4, true) },
+                      { "32x", neutral (1.0f, 5, true) } };
 
         auto working = [] (int style, int oversampling)
         {

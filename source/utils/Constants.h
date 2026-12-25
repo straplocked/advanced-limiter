@@ -51,16 +51,11 @@ namespace Constants
     constexpr float kPeakHoldTimeMs = 1500.0f;
     constexpr float kPeakDecayDBPerSec = 20.0f;
 
-    // Meter scale ranges
-    constexpr float kMeterScaleRanges[] = { 16.0f, 32.0f, 48.0f, 12.0f, 14.0f, 20.0f };
     constexpr int kDefaultMeterScaleIndex = 1; // 32 dB
 
     // Max buffer sizes
     constexpr float kMaxLookaheadMs = 10.0f;
     constexpr int kNumStyles = 8;
-
-    // Scrolling display
-    constexpr int kScrollingHistorySize = 2048;
 
     // DC filter
     constexpr float kDCFilterFreq = 5.0f;

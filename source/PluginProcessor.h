@@ -16,6 +16,7 @@
 #include <juce_dsp/juce_dsp.h>
 #include "dsp/LimiterEngine.h"
 #include "parameters/LimiterParameterAttachment.h"
+#include "parameters/ParameterUndo.h"
 #include "presets/PresetManager.h"
 #include "midi/MIDILearnManager.h"
 #include "utils/Constants.h"
@@ -62,8 +63,14 @@ public:
 
     bool isStateA() const { return currentIsA; }
     void toggleAB();
-    void copyAtoB();
-    void copyBtoA();
+    /** Copies the state you hear to the other slot. */
+    void copyToOtherSlot();
+
+    /** Editor size, kept with the session (0 = never set). */
+    juce::Point<int> getEditorSize() const { return { editorWidth.load(), editorHeight.load() }; }
+    void setEditorSize (int w, int h) { editorWidth = w; editorHeight = h; }
+
+    int getNumMainChannels() const { return getChannelCountOfBus (false, 0); }
 
 private:
     juce::UndoManager undoManager { 30000, 30 };
@@ -75,6 +82,16 @@ private:
 
     bool currentIsA = true;
     juce::ValueTree stateA, stateB;
+    juce::CriticalSection abLock;       // hosts may save from another thread
+    std::atomic<int> editorWidth { 0 }, editorHeight { 0 };
+
+    // Restarts the loudness measurement when the song starts to play
+    void watchTransport (bool autoReset);
+    bool wasPlaying = false;
+
+    // Undo history of user edits only (gestures and preset loads), never host
+    // automation or MIDI. Created in the constructor body, after the parameters.
+    std::unique_ptr<ParameterUndo> parameterUndo;
 
     // Shares this track's spectrum, so that the EQ and the multiband can show
     // where it clashes with others. Never touches the audio.

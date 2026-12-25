@@ -36,7 +36,7 @@
  * Bypass and delta use a latency-aligned copy of the input.
  *
  * Channels: mono, stereo and surround up to ChannelConfig::kMaxChannels
- * (7.1.2), all channels linked. Mid/Side only applies to stereo.
+ * (9.1.6), all channels linked. Mid/Side only applies to stereo.
  */
 class LimiterEngine
 {
@@ -51,6 +51,8 @@ public:
     /** sidechain (optional): external key for detection, used when the
         SC External parameter is on. Same number of samples as `buffer`. */
     void process (juce::AudioBuffer<float>& buffer, const juce::AudioBuffer<float>* sidechain = nullptr);
+
+    int getNumChannels() const { return preparedChannels; }
 
     LevelMeterData& getMeterData() { return meterData; }
 
@@ -93,6 +95,9 @@ private:
     bool encodeMS = false;
     bool decodeMS = false;
     int msSwitchCountdown = 0;
+
+    // Linking for the current layout, without and with the centre in its pair
+    std::array<ChannelConfig::LinkGroups, 2> linkGroups;
 
     LimiterParameters cachedParams;
     LevelMeterData meterData;
