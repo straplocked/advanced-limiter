@@ -11,7 +11,7 @@
 
 #include "BottomControlStrip.h"
 #include "../../parameters/ParameterIDs.h"
-#include "ui/LookAndFeel/ValueText.h"
+#include <pfs_core/pfs_core.h>
 
 BottomControlStrip::BottomControlStrip (juce::AudioProcessorValueTreeState& apvts)
 {
@@ -41,7 +41,7 @@ BottomControlStrip::BottomControlStrip (juce::AudioProcessorValueTreeState& apvt
     addAndMakeVisible (styleCombo);
     styleLabel.setText ("Style", juce::dontSendNotification);
     styleLabel.setJustificationType (juce::Justification::centredRight);
-    styleLabel.setFont (Fonts::getBody (10.0f));
+    styleLabel.setFont (pfs::Fonts::getBody (10.0f));
     styleLabel.setColour (juce::Label::textColourId, ColourPalette::textDim());
     addAndMakeVisible (styleLabel);
 
@@ -52,7 +52,7 @@ BottomControlStrip::BottomControlStrip (juce::AudioProcessorValueTreeState& apvt
     addAndMakeVisible (displayModeCombo);
     displayLabel.setText ("Display", juce::dontSendNotification);
     displayLabel.setJustificationType (juce::Justification::centredRight);
-    displayLabel.setFont (Fonts::getBody (10.0f));
+    displayLabel.setFont (pfs::Fonts::getBody (10.0f));
     displayLabel.setColour (juce::Label::textColourId, ColourPalette::textDim());
     addAndMakeVisible (displayLabel);
 
@@ -123,12 +123,12 @@ void BottomControlStrip::setupKnob (juce::Slider& knob, juce::Label& label, juce
 
     label.setText (text, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);
-    label.setFont (Fonts::getBody (11.0f));
+    label.setFont (pfs::Fonts::getBody (11.0f));
     label.setColour (juce::Label::textColourId, ColourPalette::textDim());
     addAndMakeVisible (label);
 
     value.setJustificationType (juce::Justification::centred);
-    value.setFont (Fonts::getMono (12.0f));
+    value.setFont (pfs::Fonts::getMono (12.0f));
     value.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (value);
 }
@@ -155,16 +155,16 @@ void BottomControlStrip::setupCombo (juce::ComboBox& combo, juce::Label& label,
 
     label.setText (text, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centredRight);
-    label.setFont (Fonts::getBody (11.0f));
+    label.setFont (pfs::Fonts::getBody (11.0f));
     label.setColour (juce::Label::textColourId, ColourPalette::axisText());
     addAndMakeVisible (label);
 }
 
 void BottomControlStrip::updateValueLabels()
 {
-    outputLevelValue.setText (ValueText::fixed (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
-    lookaheadValue.setText (ValueText::fixed (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
-    attackValue.setText (ValueText::fixed (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    outputLevelValue.setText (pfs::ValueText::fixed (outputLevelKnob.getValue(), 1) + " dB", juce::dontSendNotification);
+    lookaheadValue.setText (pfs::ValueText::fixed (lookaheadKnob.getValue(), 2) + " ms", juce::dontSendNotification);
+    attackValue.setText (pfs::ValueText::fixed (attackKnob.getValue(), 2) + " ms", juce::dontSendNotification);
     releaseValue.setText (juce::String (releaseKnob.getValue(), 0) + " ms", juce::dontSendNotification);
     transientLinkValue.setText (juce::String ((int) transientLinkKnob.getValue()) + "%", juce::dontSendNotification);
     releaseLinkValue.setText (juce::String ((int) releaseLinkKnob.getValue()) + "%", juce::dontSendNotification);

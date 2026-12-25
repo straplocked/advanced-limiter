@@ -13,7 +13,7 @@
 #include "../../utils/Constants.h"
 #include <cmath>
 #include <algorithm>
-#include "ui/LookAndFeel/ValueText.h"
+#include <pfs_core/pfs_core.h>
 
 LimiterDisplay::LimiterDisplay (LevelMeterData& md)
     : meterData (md)
@@ -95,7 +95,7 @@ void LimiterDisplay::drawGrid (juce::Graphics& g, juce::Rectangle<float> area)
     float topDB = 0.0f;
     float bottomDB = -scaleRange;
 
-    g.setFont (Fonts::getBody (9.0f));
+    g.setFont (pfs::Fonts::getBody (9.0f));
 
     // Draw horizontal lines at every 6 dB (or 3 dB for small scales)
     float stepDB = (scaleRange <= 16.0f) ? 3.0f : 6.0f;
@@ -238,8 +238,8 @@ void LimiterDisplay::drawGRPeakLabels (juce::Graphics& g, juce::Rectangle<float>
     float y = area.getBottom() - normalized * area.getHeight();
 
     // Draw GR peak value label
-    juce::String grText = ValueText::fixed (peakGR, 1) + " dB";
-    g.setFont (Fonts::getBold (10.0f));
+    juce::String grText = pfs::ValueText::fixed (peakGR, 1) + " dB";
+    g.setFont (pfs::Fonts::getBold (10.0f));
     g.setColour (ColourPalette::grPeakLabel());
 
     float labelW = 55.0f;
