@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+- Shares its track's spectrum with Advanced EQ and Advanced MB, so their Clashes panel can show where tracks get in each other's way
+
 ### Changed
 - Open source release under GPL-3.0-or-later
 

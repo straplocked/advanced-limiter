@@ -24,6 +24,7 @@ AdvancedLimiterProcessor::AdvancedLimiterProcessor()
       presetManager (apvts),
       midiLearnManager (apvts)
 {
+    trackLink.setChangeHandler ([this] { updateHostDisplay (ChangeDetails().withNonParameterStateChanged (true)); });
     paramAttachment.init (apvts);
 
     // Report a sensible latency before the first prepareToPlay (some hosts and
@@ -43,6 +44,7 @@ void AdvancedLimiterProcessor::prepareToPlay (double sampleRate, int samplesPerB
 {
     limiterEngine.updateParameters (paramAttachment.getCurrentParameters());
     limiterEngine.prepare (sampleRate, samplesPerBlock, getChannelLayoutOfBus (false, 0));
+    trackLink.prepare (sampleRate);
     setLatencySamples (limiterEngine.getLatencySamples());
 }
 
@@ -111,6 +113,8 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         limiterEngine.process (mainBuffer);
     }
 
+    trackLink.pushOutput (mainBuffer);
+
     // Report latency changes (lookahead / oversampling). JUCE forwards this to
     // the host asynchronously; the value is also set in prepareToPlay().
     const int latency = limiterEngine.getLatencySamples();
@@ -133,6 +137,7 @@ void AdvancedLimiterProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     midiLearnManager.saveToState (state);
+    state.appendChild (trackLink.toValueTree(), nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
@@ -144,6 +149,13 @@ void AdvancedLimiterProcessor::setStateInformation (const void* data, int sizeIn
     {
         auto state = juce::ValueTree::fromXml (*xml);
         midiLearnManager.loadFromState (state);
+
+        // Name and priority on the track link (absent in older sessions)
+        auto linkTree = state.getChildWithName (pfs::TrackLink::stateType);
+        trackLink.fromValueTree (linkTree);
+        if (linkTree.isValid())
+            state.removeChild (linkTree, nullptr);
+
         apvts.replaceState (state);
     }
 }
