@@ -54,6 +54,12 @@ AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
             compactAttachment.setValueAsCompleteGesture (0.0f);     // the browser needs the room
         presetBrowser.setVisible (! presetBrowser.isVisible());
     };
+    onPresetFiles = [this] (const juce::StringArray& files)
+    {
+        if (! presetBrowser.isVisible())
+            headerToolbar.onPresetNameClicked();
+        presetBrowser.importFiles (files);
+    };
     headerToolbar.onViewClicked = [this] (juce::Component& button) { showViewMenu (button); };
 
     auto& meterData = p.getLimiterEngine().getMeterData();

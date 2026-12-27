@@ -7,6 +7,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ## [Unreleased]
 
 ### Added
+- 45 factory presets sorted by what you put them on: vocals, talk and comedy, drums, guitars, bass, keys and synths, jams, buses, mastering. Each has a hint that says what to adjust first
+- User presets: save, overwrite and rename with your own categories; export one, all or the current settings to a single file; import by dragging files or folders onto the plugin
+- The preset name shows when a setting has changed since loading, and is kept with the session
 - Shares its track's spectrum with Advanced EQ and Advanced MB, so their Clashes panel can show where tracks get in each other's way
 - Surround linking: Trans All and Rel All set how far the channel pairs follow each other, C joins the centre to the front pair, LFE links the subwoofer channel
 - Channel layouts up to 9.1.6 (5.x.2/4, 7.x.2/4/6, 9.x.4/6), and a sidechain input as wide as the main one

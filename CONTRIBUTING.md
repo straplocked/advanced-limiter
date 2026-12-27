@@ -80,7 +80,7 @@ Never allocate memory, lock mutexes, or perform I/O on the audio thread. Paramet
 
 ### Adding a Factory Preset
 
-Add to the appropriate getter in `source/presets/FactoryPresets.cpp`.
+Add it to `source/presets/FactoryPresets.cpp` with a category and a hint (see `docs/presets.md`).
 
 ## Pull Request Process
 

@@ -26,6 +26,7 @@
 #include <juce_opengl/juce_opengl.h>
 
 class AdvancedLimiterEditor : public juce::AudioProcessorEditor,
+                              public pfs::PresetDropTarget,
                               public juce::Timer
 {
 public:

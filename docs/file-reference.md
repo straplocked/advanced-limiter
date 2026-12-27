@@ -51,9 +51,8 @@
 ### `presets/` -- Preset System
 | File | Description |
 |------|-------------|
-| `PresetManager.h/cpp` | Preset loading, saving, browsing, favorites, and user preset management. |
-| `FactoryPresets.h/cpp` | 16 factory presets across 4 categories. |
-| `PresetData.h` | Preset data struct with limiter parameter values. |
+| `PresetManager.h/cpp` | Which parameters presets leave alone. Everything else is `pfs::PresetLibrary` in pfs-core. |
+| `FactoryPresets.h/cpp` | 45 factory presets. |
 | `PresetMetadata.h` | Per-user metadata store for favorites. |
 
 ### `midi/` -- MIDI
