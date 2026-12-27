@@ -54,4 +54,8 @@ shot compact-mode 6
 convert "$out/compact-mode.png" -crop ${W}x252+0+0 +repage "$out/compact-mode.png"
 stop
 
+# On a display and with a setting of its own
+printf 'input_gain=6\nloudness_target=3\n' > "$work/scene"
+libs/pfs-core/tools/capture_text_size.sh "$host" "$work/scene" "$out/text-size.png" $W $H 1028 20
+
 echo "done"

@@ -33,7 +33,7 @@ Advanced Limiter follows JUCE best practices: a JUCE `AudioProcessor` with an `A
                                        │
                                        ▼
 ┌─────────────────────────────────────────────────────┐
-│  AdvancedLimiterEditor (AudioProcessorEditor)       │
+│  AdvancedLimiterEditor (pfs::ScaledEditor)          │
 │                                                     │
 │  ┌─────────────────────────────────────────────┐    │
 │  │  HeaderToolbar (40 px)                      │    │
