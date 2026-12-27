@@ -18,8 +18,7 @@
 
 class AdvancedLimiterProcessor;
 
-class HeaderToolbar : public juce::Component,
-                      public PresetManager::Listener
+class HeaderToolbar : public juce::Component
 {
 public:
     explicit HeaderToolbar (AdvancedLimiterProcessor& processor);
@@ -27,7 +26,6 @@ public:
 
     void paint (juce::Graphics& g) override;
     void resized() override;
-    void presetChanged() override;
 
     std::function<void()> onPresetNameClicked;
     std::function<void (juce::Component& button)> onViewClicked;
@@ -35,6 +33,7 @@ public:
 private:
     AdvancedLimiterProcessor& processor;
     PresetManager& presetManager;
+    pfs::PresetActions presetActions { presetManager, *this };
 
     // Preset controls (Unicode icon buttons)
     juce::TextButton prevButton { juce::String::charToString (0x25C0) };
@@ -58,9 +57,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> deltaAttachment, bypassAttachment;
 
     void showSaveMenu();
-    void showSaveDialog();
     void updateABText();
-    void updatePresetName();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HeaderToolbar)
 };

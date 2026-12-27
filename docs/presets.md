@@ -1,83 +1,172 @@
-# Preset System
+# Presets
 
-## Factory Presets
+Advanced Limiter comes with 45 factory presets in 12 categories, and keeps your own next to them.
+Click the preset name for the browser: search, categories, favourites, and a hint per preset
+that says what to adjust first. `[` and `]` step through the list.
 
-Advanced Limiter ships with 16 factory presets across 4 categories:
+## Your own presets
 
-### Mastering
-| Preset | Style | Output | Lookahead | Description |
-|--------|-------|--------|-----------|-------------|
-| Mastering Transparent | Transparent | -0.3 dB | 2.0 ms | Clean, neutral mastering limiter |
-| Mastering Loud | Modern | -0.1 dB | 1.0 ms | Competitive loudness with modern character |
-| Mastering Safe | Safe | -0.5 dB | 3.0 ms | Maximum transparency, conservative limiting |
-| Mastering Punchy | Punchy | -0.3 dB | 1.5 ms | Transient-preserving mastering |
+Everything is in the menu of the save button, and most of it also on a right-click in the browser.
 
-### Mixing
-| Preset | Style | Description |
-|--------|-------|-------------|
-| Mix Bus Glue | Bus | Gentle bus limiting for mix cohesion |
-| Vocal Limiter | Dynamic | Program-dependent limiting for vocals |
-| Drum Limiter | Punchy | Transient-preserving drum limiting |
-| Bass Limiter | Allround | Balanced limiting for bass instruments |
+| To | Do this |
+|---|---|
+| Save | **Save as...**, type a name, pick or type a category |
+| Keep a change | **Save "name"**. Saving under a name you already used replaces that preset |
+| Rename, delete | right-click the preset in the browser. A deleted preset goes to the trash |
+| Share one | right-click, **Export "name"...**. **Export the current settings...** needs no saving first |
+| Share or back up all | **Export all my presets...** puts them in one file |
+| Import | drag files or folders onto the plugin window, or **Import presets...** |
 
-### Broadcast
-| Preset | Style | Target | Description |
-|--------|-------|--------|-------------|
-| EBU R128 | Transparent | -23 LUFS | European broadcast standard |
-| Podcast | Allround | -16 LUFS | Podcast loudness target |
-| Streaming -14 LUFS | Modern | -14 LUFS | Spotify/YouTube loudness |
-| Film -23 LUFS | Safe | -23 LUFS | Film/cinema standard |
+Importing and exporting never change the sound that is playing. An imported preset never
+overwrites one of yours: if the name is taken by a different sound it gets a number, and if
+you already have the same sound it is skipped.
 
-### Creative
-| Preset | Style | Description |
-|--------|-------|-------------|
-| Brick Wall | Aggressive | Maximum loudness, aggressive clipping |
-| Pumping | Dynamic | Exaggerated pumping effect |
-| Saturator | Modern | Moderate clipping for saturation character |
-| Soft Clip | Allround | Gentle clipping for warmth |
+The same menu copies all settings to the clipboard, pastes them into another instance, and
+makes them the start settings of new instances.
 
-## Preset File Format
+### Files
 
-Presets are stored as XML files with the same format as JUCE APVTS state:
+| Platform | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/Advanced Limiter/User Presets/` |
+| Windows | `%APPDATA%/Advanced Limiter/User Presets/` |
+| Linux | `~/.config/Advanced Limiter/User Presets/` |
 
-```xml
-<AdvancedLimiterState>
-  <PARAM id="input_gain" value="0.0"/>
-  <PARAM id="output_level" value="-0.3"/>
-  <PARAM id="limiter_style" value="0.0"/>
-  <!-- ... -->
-</AdvancedLimiterState>
-```
-
-## User Presets
-
-User presets are saved to the platform-appropriate Application Support directory:
-
-| Platform | Path |
-|----------|------|
-| macOS | `~/Library/Application Support/AdvancedLimiter/Presets/` |
-| Windows | `%APPDATA%/AdvancedLimiter/Presets/` |
-| Linux | `~/.config/AdvancedLimiter/Presets/` |
+Each preset is one XML file in the format of the plugin's state. Exported files are JSON and
+hold one or many presets with their names and categories. Both can be imported, and so can
+older files.
 
 ## What a preset changes
 
-Presets set the sound. Metering, monitoring, view, oversampling, dither and the
-external sidechain switch stay as they are. With "Lock output" (save menu) the
-input gain and output level stay too. The same menu copies and pastes all settings
-between instances and stores the current settings as the default for new ones.
+A preset sets everything about the sound; what it does not name goes back to its default.
+Metering, monitoring, view, oversampling, dither and the external sidechain switch stay as
+they are. With "Lock output" (save menu) the input gain and output level stay too.
 
-## Preset Metadata
 
-The `PresetMetadataStore` tracks per-user metadata (favorites) separately from preset files, stored as a JSON file alongside user presets. This allows favorites to persist across factory preset updates.
+## Factory presets
 
-## Adding Factory Presets
+### Mastering (10)
 
-Factory presets are defined in `source/presets/FactoryPresets.cpp`. Each category has a getter function that returns a `std::vector<Preset>`:
+| Preset | What it is for |
+|---|---|
+| Mastering Transparent | Raise the input until the loudest parts lose 1 to 3 dB. |
+| Mastering Loud | For modern, dense masters. Raise the input to taste. |
+| Mastering Safe | Slow and careful, for acoustic and dynamic music. |
+| Mastering Punchy | Keeps the drums in front. |
+| Mastering Jam Release | Keeps the life in a jam. Raise the input until the panel shows about -14 LUFS. |
+| Mastering Rock | Loud guitars, drums on top. |
+| Mastering Electronic | Dense and steady, with a solid low end. |
+| Mastering Wide | Left and right move on their own, which keeps the picture open. |
+| Mastering Album Quiet | For soft songs next to loud ones: only the highest peaks. |
+| Mastering Vinyl Prep | Leaves headroom and avoids hard edges. The cutting engineer does the rest. |
+
+### Buses (3)
+
+| Preset | What it is for |
+|---|---|
+| Mix Bus Glue | Catches the last peaks of a mix and rounds them off. |
+| Drum Bus Louder | Whole kit up, transients still in front. |
+| Vocal Bus Ceiling | All voices together, never over the top. |
+
+### Vocals (3)
+
+| Preset | What it is for |
+|---|---|
+| Vocal Limiter | After a compressor: stops the odd shout. |
+| Vocal Peak Catch | Only the odd plosive or shout. Leave the input alone. |
+| Vocal Loud And Flat | Pop and rap: 3 to 5 dB off every peak. |
+
+### Drums (4)
+
+| Preset | What it is for |
+|---|---|
+| Drum Limiter | Shaves the spikes so the drums can be turned up. |
+| E-Drums Peak Trim | Cuts the spikes of sampled hits by a few dB so the kit can come up. |
+| Kick And Snare Shave | Fast and nearly invisible. Raise the input for more. |
+| Drum Room Smash | Room mics or a parallel copy, squeezed hard. |
+
+### Bass (3)
+
+| Preset | What it is for |
+|---|---|
+| Bass Limiter | Keeps every note at the same height. |
+| Bass Rock Solid | Slow release, so low notes stay clean. |
+| Bass Slap Tamer | Stops the pops, leaves the rest. |
+
+### Broadcast & Streaming (3)
+
+| Preset | What it is for |
+|---|---|
+| EBU R128 | For broadcast at -23 LUFS. Watch the loudness panel and set the level with the input. |
+| Streaming -14 LUFS | Ceiling at -1 dB for Spotify, YouTube and others. Raise the input to about -14 LUFS. |
+| Film -23 LUFS | Dialogue and film sound. |
+
+### Talk & Comedy (3)
+
+| Preset | What it is for |
+|---|---|
+| Podcast | Raise the input until the panel shows about -16 LUFS. |
+| Comedy Bit Even | Laughs and shouts stay under the ceiling, the talking comes up. |
+| Talk Safety | For an open mic between songs. |
+
+### Creative (6)
+
+| Preset | What it is for |
+|---|---|
+| Brick Wall | As fast as it gets. Rough on purpose. |
+| Pumping | The level breathes with the peaks. Raise the input. |
+| Saturator | Limiting so fast that it distorts. Raise the input for more. |
+| Soft Clip | Rounded peaks, a little louder. |
+| Trash Compactor | Far too much, far too fast. |
+| Breathing Room | Long release: everything sinks after each hit and swells back. |
+
+### Guitars (2)
+
+| Preset | What it is for |
+|---|---|
+| Guitar Solo Stay There | Keeps a lead on one level. |
+| Acoustic Hard Strums | Takes the top off the loudest strums only. |
+
+### Keys & Synths (2)
+
+| Preset | What it is for |
+|---|---|
+| Synth Sweep Guard | A ceiling for filter sweeps and resonance. |
+| Synth Bass Loud | Dense, without rattling on low notes. |
+
+### Jams (3)
+
+| Preset | What it is for |
+|---|---|
+| Jam Mix For The Band | Loud enough for phones and cars, for a rough mix to send around. |
+| Jam Recording Safety | On the master while you record: nothing clips, nothing changes until it has to. |
+| Jam Quiet Recording Up | For a take recorded far too low. Lower the input if it pumps. |
+
+### Live (3)
+
+| Preset | What it is for |
+|---|---|
+| PA Speaker Guard | Last in the chain to the PA. The ceiling is low on purpose; raise it with your ears protected. |
+| Headphone Guard | Stops loud surprises in headphone mixes, with very little delay. |
+| Live Stream | For streaming video of a session. Raise the input to about -14 LUFS. |
+
+## Adding a factory preset
+
+Add it to `source/presets/FactoryPresets.cpp` with a name, a category and a hint, and only the
+settings that differ from the defaults:
 
 ```cpp
-presets.push_back ({ "Preset Name", "Category",
-    { inputGain, outputLevel, styleIndex, lookaheadMs, attackMs, releaseMs,
-      transientLink, releaseLink, truePeak } });
+add ("Bass Rock Solid", "Bass", "Slow release, so low notes stay clean.",
+     { .input = 5, .ceiling = -2, .style = Safe, .lookahead = 3, .attack = 0.5f, .release = 250 });
 ```
 
-All factory presets have `isFactory = true` and cannot be deleted by the user.
+The tests load every factory preset, check that its values are in range and that it survives
+saving and loading, and measure how much louder or quieter it makes a signal.
+`PFS_LIST_PRESETS=1` prints those level changes.
+
+## Code
+
+`PresetManager` derives from `pfs::PresetLibrary` in `libs/pfs-core`, which does the files,
+lists, import and export for all plugins. The plugin only says which parameters belong to the
+instance (`isGlobal`) and how old states are upgraded. The menu is `pfs::PresetActions`, the
+browser `pfs::PresetBrowserPanel`.

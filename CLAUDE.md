@@ -81,7 +81,7 @@ source/
 ├── metering/                   # Level/loudness meters + TripleBuffer
 ├── analyzer/                   # TripleBuffer (lock-free)
 ├── parameters/                 # ParameterIDs, ParameterLayout, atomic attachment
-├── presets/                    # PresetManager, 16 factory presets
+├── presets/                    # PresetManager, 45 factory presets
 ├── midi/                       # MIDI learn
 ├── ui/components/              # UI components
 ├── ui/help/                    # HelpOverlay + tooltip database

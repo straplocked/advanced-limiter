@@ -11,14 +11,10 @@
 
 #pragma once
 
-#include "PresetData.h"
-#include <vector>
+#include <pfs_core/pfs_core.h>
 
+/** The presets that come with the plugin. */
 namespace FactoryPresets
 {
-    std::vector<Preset> getMasteringPresets();
-    std::vector<Preset> getMixingPresets();
-    std::vector<Preset> getBroadcastPresets();
-    std::vector<Preset> getCreativePresets();
-    std::vector<Preset> getAll();
+    std::vector<pfs::Preset> getAll();
 }

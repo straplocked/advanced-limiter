@@ -9,12 +9,14 @@
  * (at your option) any later version.
  */
 
+#include <pfs_test/Presets.h>
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    const pfs::test::TemporaryPresetFolder presets;
 
     juce::UnitTestRunner runner;
     runner.setAssertOnFailure (false);

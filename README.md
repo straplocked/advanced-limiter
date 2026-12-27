@@ -34,7 +34,8 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **External Sidechain** input for the limiter detection circuit
 - **MIDI Learn** -- assign MIDI CC messages to any continuous parameter
 - **Output Lock** -- step through presets without the level changing
-- **16 Factory Presets** across Mastering, Mixing, Broadcast, and Creative categories
+- **45 factory presets** for vocals, talk and comedy, drums, guitars, bass, synths, jams, buses and mastering, each with a hint
+- **Your own presets:** save, rename, export one or all to a single file, import by drag and drop
 - **Preset Browser** with search, category filter, and favorites
 - **Hover Help** -- hold your cursor over any control for contextual tooltips
 - **Pro-L 2 Inspired Layout** -- vertical input gain fader, large primary knobs, compact secondary controls, meters on the right

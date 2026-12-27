@@ -159,6 +159,7 @@ void AdvancedLimiterProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     midiLearnManager.saveToState (state);
+    presetManager.writeSelection (state);
     state.appendChild (trackLink.toValueTree(), nullptr);
     state.setProperty ("editorWidth", editorWidth.load(), nullptr);
     state.setProperty ("editorHeight", editorHeight.load(), nullptr);
@@ -206,6 +207,7 @@ void AdvancedLimiterProcessor::setStateInformation (const void* data, int sizeIn
         }
 
         apvts.replaceState (state);
+        presetManager.readSelection (state);
     }
 }
 
