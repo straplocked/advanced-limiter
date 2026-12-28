@@ -23,12 +23,24 @@ The UI uses a fixed-ratio resizable layout with the following structure:
 └──────────────────────────────────────────────────────┘
 ```
 
-Default size: 1056 x 726 px. Resizable from 946x545 to 3840x2160; the size is saved with the session.
+Default size: 1056 x 726 px. Resizable from 946x545 to 3840x2160 at 100 %; the size is saved with the session.
+
+### Window and text size
+
+The **View** button in the header opens the sizes of the window (Mini view, Small, Medium, Large, Fill the screen) and **Text and controls**,
+which draws everything bigger, from 100 to 200 %, in the same layout.
+
+- The window size is saved with the session. The text size is one setting for all Advanced plugins
+  on this computer; windows that are already open follow when they are opened again.
+- A size that would not fit on the screen is greyed out. On a smaller screen the window opens with
+  the largest one that fits, and the setting stays.
+
+![The View menu, and the window with bigger text and controls](images/text-size.png)
 
 ## Components
 
 ### HeaderToolbar
-Top bar with plugin title, preset navigation (prev/next/name/save), undo/redo, A/B comparison with copy, bypass, delta listen, MIDI learn and the View menu (mini view, sizes, fill screen). The save menu holds copy/paste, default settings and the output lock.
+Top bar with plugin title, preset navigation (prev/next/name/save), undo/redo, A/B comparison with copy, bypass, delta listen, MIDI learn and the View menu (mini view, window sizes, text size). The save menu holds copy/paste, default settings and the output lock.
 
 ### InputGainStrip
 Narrow vertical strip on the left side spanning the display height. Contains a `LinearVertical` slider attached to Input Gain (-30 to +30 dB), with a "GAIN" label and dB value readout. Custom `drawLinearSlider` rendering with orange fill from center (0 dB) to current position.

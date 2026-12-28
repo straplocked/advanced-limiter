@@ -25,6 +25,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **7 Meter Scales** -- 16 dB, 32 dB, 48 dB, K-12, K-14, K-20, Loudness
 - **Level Meters** -- peak and RMS for every output channel, gain reduction, held true peak
 - **Mini View** -- meters and controls only, 252 px high
+- **View Menu** -- window sizes, and text and controls up to twice as big
 - **Undo/Redo** with full parameter history
 - **Track Link** -- shares this track's spectrum, so the Clashes panel of Advanced EQ and Advanced MB can show where tracks mask each other. Display only
 - **A/B Comparison** -- instantly switch between two parameter snapshots

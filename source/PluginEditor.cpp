@@ -22,7 +22,7 @@ namespace
 }
 
 AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
-    : AudioProcessorEditor (&p),
+    : ScaledEditor (p),
       processorRef (p),
       headerToolbar (p),
       limiterDisplay (p.getLimiterEngine().getMeterData()),
@@ -36,15 +36,15 @@ AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
     const auto saved = p.getEditorSize();
     setLookAndFeel (&lookAndFeel);
 
-    addAndMakeVisible (headerToolbar);
-    addAndMakeVisible (limiterDisplay);
-    addAndMakeVisible (levelMeter);
-    addChildComponent (compactMeters);
-    addAndMakeVisible (loudnessPanel);
-    addAndMakeVisible (inputGainStrip);
-    addAndMakeVisible (controlStrip);
-    addChildComponent (presetBrowser);      // hidden initially
-    addAndMakeVisible (helpOverlay);        // always on top
+    content.addAndMakeVisible (headerToolbar);
+    content.addAndMakeVisible (limiterDisplay);
+    content.addAndMakeVisible (levelMeter);
+    content.addChildComponent (compactMeters);
+    content.addAndMakeVisible (loudnessPanel);
+    content.addAndMakeVisible (inputGainStrip);
+    content.addAndMakeVisible (controlStrip);
+    content.addChildComponent (presetBrowser);      // hidden initially
+    content.addAndMakeVisible (helpOverlay);        // always on top
 
     Knob::linkInReverse (inputGainStrip.getGainControl(), controlStrip.getOutputControl());
 
@@ -84,7 +84,7 @@ AdvancedLimiterEditor::AdvancedLimiterEditor (AdvancedLimiterProcessor& p)
     setResizable (true, true);
     updateSizeLimits();
     fullHeight = saved.y > 0 ? juce::jlimit (kMinHeight, kMaxHeight, saved.y) : Constants::kDefaultEditorHeight;
-    setSize (saved.x > 0 ? juce::jlimit (kMinWidth, kMaxWidth, saved.x) : Constants::kDefaultEditorWidth, fullHeight);
+    setContentSize (saved.x > 0 ? juce::jlimit (kMinWidth, kMaxWidth, saved.x) : Constants::kDefaultEditorWidth, fullHeight);
     compactAttachment.sendInitialUpdate();
 }
 
@@ -132,7 +132,7 @@ void AdvancedLimiterEditor::timerCallback()
     controlStrip.setSurround (processorRef.getNumMainChannels() > 2);
 }
 
-void AdvancedLimiterEditor::paint (juce::Graphics& g)
+void AdvancedLimiterEditor::paintContent (juce::Graphics& g)
 {
     g.fillAll (ColourPalette::background());
 }
@@ -140,9 +140,9 @@ void AdvancedLimiterEditor::paint (juce::Graphics& g)
 void AdvancedLimiterEditor::updateSizeLimits()
 {
     if (compact)
-        setResizeLimits (kMinWidth, kCompactHeight, kMaxWidth, kCompactHeight);
+        setContentLimits (kMinWidth, kCompactHeight, kMaxWidth, kCompactHeight);
     else
-        setResizeLimits (kMinWidth, kMinHeight, kMaxWidth, kMaxHeight);
+        setContentLimits (kMinWidth, kMinHeight, kMaxWidth, kMaxHeight);
 }
 
 void AdvancedLimiterEditor::setCompact (bool shouldBeCompact)
@@ -150,7 +150,7 @@ void AdvancedLimiterEditor::setCompact (bool shouldBeCompact)
     if (compact == shouldBeCompact)
         return;
     if (shouldBeCompact)
-        fullHeight = getHeight();
+        fullHeight = getChosenSize().y;
     compact = shouldBeCompact;
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &limiterDisplay, &levelMeter, &loudnessPanel })
@@ -159,43 +159,26 @@ void AdvancedLimiterEditor::setCompact (bool shouldBeCompact)
     presetBrowser.setVisible (false);
 
     updateSizeLimits();
-    setSize (getWidth(), compact ? kCompactHeight : fullHeight);
-    resized();
+    setContentSize (getChosenSize().x, compact ? kCompactHeight : fullHeight);
+    layoutContent();
 }
 
-void AdvancedLimiterEditor::setFullSize (int width, int height)
+void AdvancedLimiterEditor::sizePicked (int width, int height)
 {
     if (compact)
         compactAttachment.setValueAsCompleteGesture (0.0f);
-    setSize (juce::jlimit (kMinWidth, kMaxWidth, width), juce::jlimit (kMinHeight, kMaxHeight, height));
+    setContentSize (width, height);
 }
 
 void AdvancedLimiterEditor::showViewMenu (juce::Component& button)
 {
     juce::PopupMenu menu;
-    menu.addItem (1, "Mini view", true, compact);
-    menu.addSeparator();
-    menu.addItem (2, "Small");
-    menu.addItem (3, "Medium");
-    menu.addItem (4, "Large");
-    menu.addItem (5, "Fill the screen");
-
-    juce::Component::SafePointer<AdvancedLimiterEditor> safe (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button), [safe] (int result)
-    {
-        if (safe == nullptr)
-            return;
-        if (result == 1)      safe->toggleParameter (ParamIDs::kCompactMode);
-        else if (result == 2) safe->setFullSize (kMinWidth, 600);
-        else if (result == 3) safe->setFullSize (Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight);
-        else if (result == 4) safe->setFullSize (1400, 920);
-        else if (result == 5)
-        {
-            // The host draws its own title bar around the window: leave room for it
-            if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect (safe->getScreenBounds()))
-                safe->setFullSize (display->userBounds.getWidth(), display->userBounds.getHeight() - 60);
-        }
-    });
+    menu.setLookAndFeel (&getLookAndFeel());
+    menu.addItem ("Mini view", true, compact, [this] { toggleParameter (ParamIDs::kCompactMode); });
+    addViewItems (menu, { { "Small", kMinWidth, 600 },
+                          { "Medium", Constants::kDefaultEditorWidth, Constants::kDefaultEditorHeight },
+                          { "Large", 1400, 920 } });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button).withDeletionCheck (*this));
 }
 
 bool AdvancedLimiterEditor::keyPressed (const juce::KeyPress& key)
@@ -206,9 +189,9 @@ bool AdvancedLimiterEditor::keyPressed (const juce::KeyPress& key)
     return false;
 }
 
-void AdvancedLimiterEditor::resized()
+void AdvancedLimiterEditor::layoutContent()
 {
-    auto bounds = getLocalBounds();
+    auto bounds = content.getLocalBounds();
     headerToolbar.setBounds (bounds.removeFromTop (Constants::kHeaderHeight));
     controlStrip.setBounds (bounds.removeFromBottom (Constants::kBottomStripHeight));
 
@@ -227,8 +210,8 @@ void AdvancedLimiterEditor::resized()
         presetBrowser.setBounds (bounds.withLeft (bounds.getRight() - 385));
         loudnessPanel.setBounds (bounds.removeFromBottom (Constants::kLoudnessPanelHeight));
     }
-    processorRef.setEditorSize (getWidth(), compact ? fullHeight : getHeight());
+    processorRef.setEditorSize (getChosenSize().x, compact ? fullHeight : getChosenSize().y);
 
-    helpOverlay.setBounds (getLocalBounds());
+    helpOverlay.setBounds (content.getLocalBounds());
     helpOverlay.toFront (false);
 }

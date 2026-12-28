@@ -26,7 +26,7 @@ inline juce::String getHelpText (const juce::String& componentID)
         { "header.presetName",   "Current Preset \xe2\x80\x94 click to browse and select factory or user presets." },
         { "header.savePreset",   "Presets \xe2\x80\x94 save, rename, import and export presets, copy and paste settings, choose what new instances start with, or keep gain and output when loading presets. You can also drop preset files on the window." },
         { "header.bypass",       "Bypass \xe2\x80\x94 passes the input through unchanged, delayed by the plugin's latency so that nothing shifts." },
-        { "header.view",         "View \xe2\x80\x94 mini view, window sizes and full screen." },
+        { "header.view",         "View \xe2\x80\x94 mini view, window sizes, and bigger text and controls." },
         { "header.undo",         "Undo \xe2\x80\x94 reverses the last parameter change (Cmd+Z)." },
         { "header.redo",         "Redo \xe2\x80\x94 re-applies the last undone change (Cmd+Shift+Z)." },
         { "header.abToggle",     "A/B Compare \xe2\x80\x94 toggles between two independent limiter states for quick comparison." },

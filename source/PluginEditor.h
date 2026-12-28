@@ -25,7 +25,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_opengl/juce_opengl.h>
 
-class AdvancedLimiterEditor : public juce::AudioProcessorEditor,
+class AdvancedLimiterEditor : public pfs::ScaledEditor,
                               public pfs::PresetDropTarget,
                               public juce::Timer
 {
@@ -33,8 +33,6 @@ public:
     explicit AdvancedLimiterEditor (AdvancedLimiterProcessor&);
     ~AdvancedLimiterEditor() override;
 
-    void paint (juce::Graphics&) override;
-    void resized() override;
     void timerCallback() override;
     bool keyPressed (const juce::KeyPress& key) override;
 
@@ -46,8 +44,10 @@ public:
     BottomControlStrip& getControlStrip() { return controlStrip; }
 
 private:
+    void paintContent (juce::Graphics&) override;
+    void layoutContent() override;
     void showViewMenu (juce::Component& button);
-    void setFullSize (int width, int height);
+    void sizePicked (int width, int height) override;
     void updateSizeLimits();
     float read (const char* parameterID) const;
     void toggleParameter (const char* parameterID);
