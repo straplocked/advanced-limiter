@@ -150,6 +150,20 @@ they are. With "Lock output" (save menu) the input gain and output level stay to
 | Headphone Guard | Stops loud surprises in headphone mixes, with very little delay. |
 | Live Stream | For streaming video of a session. Raise the input to about -14 LUFS. |
 
+## Switching presets by MIDI
+
+Choose *Load presets by MIDI program change* in the preset menu. The preset browser then shows a number next to each preset that has one, and a MIDI program
+change loads it. In Live, that is **Pgm** in a MIDI clip.
+
+- Without your own list, programs 1 to 128 are the first 128 presets, factory presets first.
+- To choose what is where, save presets in a category called `Programs`. Program 1 is then the
+  first of them by name, so names such as `1 Intro` and `2 Verse` fix the order.
+- The change comes a few milliseconds after the message, not on the exact sample, and it is one
+  undo step. Bank select is not used.
+- It works in VST3 and CLAP. Hosts do not send MIDI to the AU version, because it is registered as
+  a plain audio effect. In VST3 the program is a parameter, so sending the same program twice in a
+  row does nothing the second time.
+
 ## Adding a factory preset
 
 Add it to `source/presets/FactoryPresets.cpp` with a name, a category and a hint, and only the
@@ -159,6 +173,8 @@ settings that differ from the defaults:
 add ("Bass Rock Solid", "Bass", "Slow release, so low notes stay clean.",
      { .input = 5, .ceiling = -2, .style = Safe, .lookahead = 3, .attack = 0.5f, .release = 250 });
 ```
+
+MIDI program changes pick a preset by its position, so add new ones at the end.
 
 The tests load every factory preset, check that its values are in range and that it survives
 saving and loading, and measure how much louder or quieter it makes a signal.
