@@ -102,6 +102,7 @@ void AdvancedLimiterProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     // Process MIDI learn CC mappings
     midiLearnManager.processMidi (midiMessages);
+    programs.processMidi (midiMessages);
 
     // Process limiter on the main bus only. When the host enables the sidechain
     // bus, `buffer` also carries its channels after the main ones, and the
