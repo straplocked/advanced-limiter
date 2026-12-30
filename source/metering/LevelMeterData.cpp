@@ -183,6 +183,7 @@ void LevelMeterData::advanceHistory (int numSamples)
 
 void LevelMeterData::pushGainReduction (float grL, float grR)
 {
+    reduction.store (juce::jmin (0.0f, grL, grR), std::memory_order_relaxed);
     currentFrame.grL = grL;
     currentFrame.grR = grR;
 

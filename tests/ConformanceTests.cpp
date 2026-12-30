@@ -11,6 +11,7 @@
 #include <pfs_test/Presets.h>
 #include <pfs_test/TrackLink.h>
 #include <pfs_test/Window.h>
+#include <pfs_test/AllPlugins.h>
 #include "PluginProcessor.h"
 #include "parameters/ParameterIDs.h"
 #include "dsp/ChannelConfig.h"
@@ -73,3 +74,4 @@ static pfs::test::ConformanceTests conformanceTests (makeConfig());
 static pfs::test::TrackLinkTests<AdvancedLimiterProcessor> trackLinkTests ("AdvancedLimiter");
 static pfs::test::PresetTests<AdvancedLimiterProcessor> presetTests ("AdvancedLimiter", "release");
 static pfs::test::WindowTests<AdvancedLimiterProcessor> windowTests ("AdvancedLimiter");
+static pfs::test::AllPluginsTests<AdvancedLimiterProcessor> allPluginsTests ("AdvancedLimiter");

@@ -88,6 +88,8 @@ public:
     void pushInputLevel (const juce::AudioBuffer<float>& buffer);
     void pushOutputLevel (const juce::AudioBuffer<float>& buffer);
     void pushGainReduction (float grL, float grR);
+    /** The deepest of both channels in the last block, in dB (<= 0). Any thread. */
+    float getReduction() const { return reduction.load (std::memory_order_relaxed); }
     void pushTruePeakSample (float sample, int channel);
     void pushClipSample (float sample, float ceilingLinear);
     /** Thread-safe (callable from the UI): the reset happens on the next audio block. */
@@ -168,4 +170,6 @@ private:
     std::vector<ScrollingHistoryPoint> historyPoints = std::vector<ScrollingHistoryPoint> (2048);
     ScrollingHistoryPoint pendingPoint;
     double historyPhase = 0.0;
+
+    std::atomic<float> reduction { 0.0f };
 };

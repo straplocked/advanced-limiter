@@ -54,6 +54,8 @@ public:
     void updateTrackProperties (const TrackProperties& properties) override { trackLink.setTrackProperties (properties); }
 
     pfs::TrackLink& getTrackLink() { return trackLink; }
+    pfs::SettingsPublisher& getSettingsPublisher() { return *settingsPublisher; }
+    juce::VST3ClientExtensions* getVST3ClientExtensions() override { return &hostTrack; }
 
     juce::AudioProcessorValueTreeState& getAPVTS() { return apvts; }
     LimiterEngine& getLimiterEngine() { return limiterEngine; }
@@ -98,6 +100,11 @@ private:
     // Shares this track's spectrum, so that the EQ and the multiband can show
     // where it clashes with others. Never touches the audio.
     pfs::TrackLink trackLink { pfs::link::PluginKind::limiter };
+
+    // Lets the windows of the other Advanced plugins show and change the settings
+    // of this one. Goes first, because it uses everything above.
+    pfs::HostTrack hostTrack;
+    std::unique_ptr<pfs::SettingsPublisher> settingsPublisher;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AdvancedLimiterProcessor)
 };
