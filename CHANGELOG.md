@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ## [Unreleased]
 
 ### Added
+- **All** button: the Advanced plugins of every track in one window. Change, bypass, copy and load presets on any of them from here, and select several to move a control on all of them. See [All plugins in one window](https://github.com/straplocked/pfs-core/blob/main/docs/all-plugins.md)
 - Presets can be switched by MIDI program change (VST3 and CLAP): turn it on in the preset menu. Presets saved in the category "Programs" make up your own numbered list
 - 45 factory presets sorted by what you put them on: vocals, talk and comedy, drums, guitars, bass, keys and synths, jams, buses, mastering. Each has a hint that says what to adjust first
 - User presets: save, overwrite and rename with your own categories; export one, all or the current settings to a single file; import by dragging files or folders onto the plugin

@@ -37,6 +37,21 @@ AdvancedLimiterProcessor::AdvancedLimiterProcessor()
     // validators query it right after instantiation); refined in prepareToPlay.
     limiterEngine.updateParameters (paramAttachment.getCurrentParameters());
     setLatencySamples (limiterEngine.getLatencySamples());
+
+    pfs::SettingsPublisher::Plugin plugin;
+    plugin.controls = { ParamIDs::kInputGain, ParamIDs::kOutputLevel, ParamIDs::kRelease, ParamIDs::kLimiterStyle,
+                        ParamIDs::kAttack, ParamIDs::kLookahead, ParamIDs::kTruePeak, ParamIDs::kUnityGain,
+                        ParamIDs::kTransientLink, ParamIDs::kReleaseLink, ParamIDs::kOversample, ParamIDs::kDitherOn };
+    plugin.shortNames = { "Gain", "Output", "", "Style", "", "", "", "", "Trans. Link", "", "", "" };
+    plugin.units = { " dB", " dB", " ms", "", " ms", " ms", "", "", " %", " %" };
+    plugin.bypass = ParamIDs::kBypass;
+    plugin.hostTrack = &hostTrack;
+    plugin.describe = [this] (pfs::link::InstanceState& state)
+    {
+        state.hasReduction = 1;
+        state.reductionDb = limiterEngine.getMeterData().getReduction();
+    };
+    settingsPublisher = std::make_unique<pfs::SettingsPublisher> (trackLink, apvts, undoManager, presetManager, plugin);
 }
 
 AdvancedLimiterProcessor::~AdvancedLimiterProcessor() = default;

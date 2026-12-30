@@ -27,6 +27,9 @@ public:
     void paint (juce::Graphics& g) override;
     void resized() override;
 
+    /** Opens the plugins of all tracks: see pfs::ScaledEditor::addAllPlugins(). */
+    juce::TextButton& getAllButton() { return allButton; }
+
     std::function<void()> onPresetNameClicked;
     std::function<void (juce::Component& button)> onViewClicked;
 
@@ -52,6 +55,7 @@ private:
     juce::TextButton midiLearnButton { "MIDI" };
     juce::TextButton bypassButton { "Bypass" };
     juce::TextButton viewButton { "View" };
+    juce::TextButton allButton { "All" };
 
     // APVTS attachments
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> deltaAttachment, bypassAttachment;

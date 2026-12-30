@@ -28,6 +28,7 @@ A professional brickwall lookahead limiter audio plugin built with [JUCE 8](http
 - **View Menu** -- window sizes, and text and controls up to twice as big
 - **Undo/Redo** with full parameter history
 - **Track Link** -- shares this track's spectrum, so the Clashes panel of Advanced EQ and Advanced MB can show where tracks mask each other. Display only
+- **[All plugins in one window](https://github.com/straplocked/pfs-core/blob/main/docs/all-plugins.md):** see and change the Advanced plugins of every track from here
 - **A/B Comparison** -- instantly switch between two parameter snapshots
 - **Delta Listen** mode -- monitor only what the limiter is removing
 - **Unity Gain** mode -- automatic output compensation for level-matched A/B comparison
